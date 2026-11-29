@@ -18,17 +18,22 @@ describe('Content-Security-Policy header', () => {
       }),
     );
 
-    expect(directives['script-src']).toEqual([
-      "'self'",
-      "'unsafe-inline'",
-      'https://static.cloudflareinsights.com/beacon.min.js/',
-    ]);
-    expect(directives['default-src']).toEqual(["'self'"]);
-    expect(directives['connect-src']).toBeUndefined();
-    expect(directives['img-src']).toEqual(["'self'", 'data:', 'https:']);
-    expect(directives['object-src']).toEqual(["'none'"]);
-    expect(directives['frame-ancestors']).toEqual(["'self'"]);
-    expect(directives['base-uri']).toEqual(["'self'"]);
-    expect(directives['form-action']).toEqual(["'self'"]);
+    expect(directives).toEqual({
+      'script-src': [
+        "'self'",
+        "'unsafe-inline'",
+        'https://static.cloudflareinsights.com/beacon.min.js/',
+      ],
+      'img-src': ["'self'", 'data:', 'https:'],
+      'default-src': ["'self'"],
+      'base-uri': ["'self'"],
+      'font-src': ["'self'", 'https:', 'data:'],
+      'form-action': ["'self'"],
+      'frame-ancestors': ["'self'"],
+      'object-src': ["'none'"],
+      'script-src-attr': ["'none'"],
+      'style-src': ["'self'", 'https:', "'unsafe-inline'"],
+      'upgrade-insecure-requests': [],
+    });
   });
 });
