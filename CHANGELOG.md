@@ -1,5 +1,43 @@
 # ekklesia-backend
 
+## 1.2.0
+
+### Minor Changes
+
+- 296c84d: Add `WALLETSIGNER_USER_TYPES`, `WALLETSIGNER_USER_DEFAULT` and `WALLETSIGNER_MULTISIG` settings. `GET /api/v1/config` returns the effective values as a `walletSigner` object (`userTypes`, `userDefault`, `multisig`), and login answers a disabled signer type, or a multisig login while multisig is off, with a 403 naming what is disabled. An unknown type, a default outside the list or a non-boolean multisig value stops startup. With none set, login accepts what it accepted before: `drep`, `stake` and `pool`, with `stake` as the default and multisig on.
+
+### Patch Changes
+
+- e1f03b5: Add supertest and a shared test helper for exercising admin routes over HTTP, with a smoke test against the admin status route.
+- 583d59c: Enable the Content-Security-Policy header on served responses. It had been disabled outright; it now runs on helmet's secure defaults (`default-src`, `base-uri`, `form-action`, and `frame-ancestors` scoped to `'self'`, `object-src 'none'`) with two additions the served frontend build needs: `script-src` allows inline scripts for the SPA's per-build bootstrap loader, and `img-src` allows any HTTPS host because proposal option images are admin-supplied and not limited to this origin.
+
+  backup/restore.js no longer logs the mongorestore command, which carried the MongoDB password in clear text.
+
+- 498e359: Validate several user-supplied values against their expected type and shape before they reach a Mongo query filter, instead of relying only on a truthiness check. `helper/compiledBallot/writer.js` now requires `source.moduleId` and `source.externalBallotId` to be non-empty strings before building the ballot upsert filter. `PUT /api/v0/dashboard/:ballotId/checkout` and its `/checkout/multisig` sibling now require the submitted `data` (merkle root) to be a string matching the "0x" + 64 hex char shape the backend itself produces. `POST /api/v1/votes/:ballotId/signature` and `POST /api/v1/votes/:ballotId/submit` now require `packageId` to be a 24-char hex Mongo ObjectId string; `/submit` previously had no check on `packageId` at all. Each affected filter value is also wrapped in `$eq` so the query can only ever match it as a literal.
+- 6bb9008: Move rate limiting from a single app-wide mount on `/api` to a limiter applied directly in each route file. Effective limits on existing routes are unchanged: the v0 proposal read endpoints, the dashboard, admin, and public API-key routes all keep the same `publicGetLimiter` budget they shared under the old mount; only where the limiter is mounted changes.
+
+  The `/api/v1/public/ballots` and `/api/v1/public/results` API-key lookup now runs behind a limiter ahead of `requireApiKey`, so an unauthenticated database lookup can no longer run unbounded before the per-key limiter takes over.
+
+  Two surfaces sit outside `/api` and so were never covered by the old app-wide mount: the root-mounted `/health` status endpoint, and the dynamic OpenGraph card image routes and SPA fallback in `server.js`. Those now share one rate limiter.
+
+  Every request, across both `/api` and non-`/api` surfaces, also now passes a 1000-requests-per-minute per-IP baseline limit on top of the router-specific ones above.
+
+- 2668516: Update `body-parser` to 2.4.0 and raise the `undici` override floor to 6.29.1, the patched releases for the advisories affecting the versions previously resolved.
+- d47b835: Raise `@lerna-labs/ekklesia-helpers` to `^2.1.0`. Chain data provider failures on the login and checkout signature routes (standard login, multisig login, checkout signing, and the signature check and completeness check of multisig checkout signing) now answer 503 with a fixed generic message instead of 400, 403 or 502. The provider's own message is kept in the server log. A rejected provider credential also logs an error line tagged `ALERT:PROVIDER_CREDENTIAL_REJECTED`, and a throttling response passes the provider's retry delay through on `Retry-After` when one is given. The server now exits with status 1 when a route file fails to load, instead of staying up without listening.
+- 7bedd5b: Raise the `ip-address` override floor to 10.7.4, the first release outside GHSA-rxp7-6hxx-x8q5, which affects 10.7.3 and earlier.
+- 78f5c1d: Raise the `ip-address` override floor to 10.7.1, the first release outside GHSA-j6r3-76f7-8jcv and GHSA-h3mg-xc3c-68pw, which affect 10.7.0 and earlier.
+- 918cac9: Raise mongoose to ^9.11.4 (resolves 9.12.1), the patched release for GHSA-gg4r-jv3p-qx3c, GHSA-8332-j7wj-wjw4, GHSA-6972-9mcm-vhwj and GHSA-wr5m-5jph-8m96.
+- 668b7fe: Raise Satori to ^0.33.5, which fixes improper escaping in Satori-generated SVG (GHSA-wx4j-mvgx-mqwp) in the OG image cards. Satori pins fflate 0.7.3, inside GHSA-px8p-9vwx-vf98, so an override resolves fflate to ^0.7.5.
+- e5c5d3b: Raise the `undici` override floor to 6.28.1 and the `ip-address` override floor to 10.5.1, the patched releases for the advisories affecting the versions previously resolved.
+- 4254108: Refresh the lockfile to `axios` 1.20.0 and `brace-expansion` 5.0.12, 2.1.7 and 1.1.21, the patched releases for the advisories affecting the versions previously resolved.
+- 2d66a1b: Update the locked `follow-redirects` to 1.16.2, the patched release for GHSA-mrwp-f3q8-3g9p.
+- dbd85b1: Update the locked `follow-redirects` to 1.16.1, the patched release for GHSA-8r9p-f939-6h3c and GHSA-q3jh-wrc6-jgq8.
+- de2018f: Update the locked `proxy-addr` to 2.0.8 and `pbkdf2` to 3.1.7, the patched releases for GHSA-jqcg-44mw-7w3h and GHSA-477h-4r7f-fvrx.
+- f9f0398: `PUT /api/v0/session` now refuses a DRep login, standalone or multisig with a drep script address, when the DRep is not registered, answering 403 once the signature has verified. A registered DRep that is inactive can still log in. When the chain data provider fails during the registration check the route answers 503 with `Retry-After` where the provider gave one, never 403. The Calidus key lookup on the pool nonce request (`POST /api/v0/session`) and on checkout (`POST /api/v0/dashboard/:ballotId/checkout`) now uses `@lerna-labs/ekklesia-helpers`. A pool with no Calidus key still answers 400 `Pool not found or no calidus key registered`, and a provider failure answers 503 instead of the same 400. Address validation (`helper/validateAddress.js`) now re-exports the helpers implementation, which also rejects a pool ID that is not 28 bytes and a Calidus ID or stake address that is not 29 bytes. The unused Koios functions `fetchDrepName`, `validateDrep`, `fetchHandle`, `getScript` and `fetchCalidusKey` are removed from `helper/koios.js`. The DRep voter validation no longer reads the `registered` field Koios stopped returning.
+- 0e85f81: Sign-in no longer accepts a DRep ID whose key or script credential is not exactly 28 bytes. Previously a crafted DRep ID holding two key hashes passed address validation, and the signature check then accepted it because the credential contained the signer's key hash. Such IDs, and IDs with a shorter credential or an unknown header byte, are now rejected with an error.
+- 556aefb: Remove the request to the Hydra middleware's `/register` endpoint that was sent on every voter and multisig login. The request never succeeded: it sent `userId` where the middleware reads `voterId`, and the helper read the response from a variable that was never assigned. Voters are registered in the head on their first vote, so login behavior is unchanged.
+- 0d4241e: Rename the internal Mongoose model for ballot questions from `Proposal` to `Question`. It stays pinned to the existing `proposals` collection, so stored data, field names and API responses are unchanged.
+
 ## 1.1.0
 
 ### Minor Changes
