@@ -143,3 +143,33 @@ describe('hydraClient transport', () => {
     });
   });
 });
+
+describe('POST /settle/close timeout', () => {
+  const saved = process.env.HYDRA_SETTLE_CLOSE_TIMEOUT_MS;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.HYDRA_SETTLE_CLOSE_TIMEOUT_MS;
+    else process.env.HYDRA_SETTLE_CLOSE_TIMEOUT_MS = saved;
+    jest.restoreAllMocks();
+  });
+
+  async function closeTimeoutDelay(value) {
+    if (value === undefined) delete process.env.HYDRA_SETTLE_CLOSE_TIMEOUT_MS;
+    else process.env.HYDRA_SETTLE_CLOSE_TIMEOUT_MS = value;
+    global.fetch = jest.fn(async () => ok({}));
+    const timerSpy = jest.spyOn(global, 'setTimeout');
+    await forEndpoint('http://hydra.example').settleClose({});
+    return timerSpy.mock.calls.map((c) => c[1]).filter((d) => d >= 60_000);
+  }
+
+  test('defaults to 30 minutes', async () => {
+    expect(await closeTimeoutDelay(undefined)).toEqual([30 * 60_000]);
+  });
+
+  test('HYDRA_SETTLE_CLOSE_TIMEOUT_MS overrides the default', async () => {
+    expect(await closeTimeoutDelay('3600000')).toEqual([3_600_000]);
+  });
+
+  test.each(['abc', '0', '-5', ''])('invalid value %p falls back to the default', async (v) => {
+    expect(await closeTimeoutDelay(v)).toEqual([30 * 60_000]);
+  });
+});

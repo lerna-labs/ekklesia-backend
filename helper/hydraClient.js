@@ -9,15 +9,16 @@
 //   - Registry lookup by ballotId (or explicit endpoint during /prepare)
 
 import { Agent } from 'undici';
+import { settleCloseTimeoutMs } from './hydraTimeouts.js';
 import { resolveByBallotId, resolveByEndpoint, HydraRegistryError } from './hydraRegistry.js';
 
 /**
  * Build a per-request undici Agent that won't abort before our own
  * AbortController does. Node's default `fetch` uses undici with built-in
  * headersTimeout + bodyTimeout of 300_000ms (5 min). For long-running
- * Hydra operations (waitForHeadOpen 10m, waitForHeadClose 15m, fanout
- * 10–15m) those defaults fire prematurely regardless of the AbortSignal
- * we pass. The agent below extends both to the request's timeoutMs.
+ * Hydra operations (waitForHeadOpen 10m, and /settle/close, which waits
+ * until the contestation deadline plus a buffer) those defaults fire
+ * prematurely regardless of the AbortSignal we pass. The agent below extends both to the request's timeoutMs.
  */
 function longTimeoutDispatcher(timeoutMs) {
   return new Agent({
@@ -44,15 +45,17 @@ const POST_TIMEOUTS_MS = {
   '/count': 5 * 60_000,
   '/settle/burn': 10 * 60_000, // stepped — loops until remaining===0
   '/settle/finalize': 5 * 60_000,
-  // Hydra's /settle/close internally waits up to 10 min on the
-  // Open→FINAL path and up to 15 min on the CLOSED→FANOUT_POSSIBLE→FINAL
-  // path (settlement.ts:842-850). Give the client 16 min of headroom so
-  // we never abort mid-fanout.
-  '/settle/close': 16 * 60_000,
+  // '/settle/close' is not listed here: defaultTimeoutFor() takes it from
+  // settleCloseTimeoutMs() (HYDRA_SETTLE_CLOSE_TIMEOUT_MS, default 30 min). It
+  // must exceed the middleware's worst case: up to 5 min for HeadIsClosed, then
+  // until the contestation deadline plus CLOSE_FINAL_BUFFER_MS. The default is
+  // sized for a contestation period up to 600 s with the middleware's default
+  // 10 min buffer; a longer contestation period or buffer needs a larger value.
   '/sweep': 5 * 60_000,
 };
 
 function defaultTimeoutFor(method, path) {
+  if (method === 'POST' && path === '/settle/close') return settleCloseTimeoutMs();
   if (method === 'POST' && POST_TIMEOUTS_MS[path]) return POST_TIMEOUTS_MS[path];
   return DEFAULT_TIMEOUT_MS;
 }
