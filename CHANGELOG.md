@@ -1,5 +1,15 @@
 # ekklesia-backend
 
+## 1.2.1
+
+### Patch Changes
+
+- b7733be: Allow Cloudflare Web Analytics in the Content-Security-Policy: `script-src` now permits `https://static.cloudflareinsights.com/beacon.min.js/`, the script Cloudflare injects into proxied pages. The trailing slash is needed because the injected URL carries a version segment after `beacon.min.js/`. The beacon reports to the site's own `/cdn-cgi/rum`, which `connect-src` already covers through the `default-src 'self'` fallback.
+- 0b0aff2: Ballot responses no longer include the ballot's Hydra endpoint. `hydra.endpoint` is removed from `GET /api/v1/ballots`, `GET /api/v1/ballots/:id` and their `/api/v1/public` equivalents, and `hydraEndpoint` is removed from `GET /api/v0/ballots` and `GET /api/v0/ballots/:ballotId`. The backend still resolves the endpoint server-side for every Hydra call, and the admin prepare response still returns `hydraEndpoint`.
+- b0b3c7e: The source tarballs attached to releases and to staging release candidates now include the repository's `LICENSE` file at their top level. The tarball file lists named `LICENSE.md`, which does not exist, so the license was left out.
+- c02dfed: The ballot scaffold script no longer lists `calidus` as an accepted credential for pool ballots, so the ballots it builds are no longer refused by Hydra ballot validation.
+- 92da7ce: The backend's client timeout for `POST /settle/close` to the Hydra middleware is now 30 minutes by default, set by the new `HYDRA_SETTLE_CLOSE_TIMEOUT_MS` variable, so a close that waits for the contestation deadline no longer fails on the backend side while the head still fans out. A missing, non-numeric or non-positive value uses the default. `__scripts/lifecycle/closeBallot.js` waits the same value plus 2 minutes.
+
 ## 1.2.0
 
 ### Minor Changes
