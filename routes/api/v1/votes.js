@@ -52,7 +52,7 @@ import {
 } from '../../../helper/coseWitness.js';
 import { User } from '../../../schema/User.js';
 import * as nonceManager from '../../../helper/nonceManager.js';
-import { forBallot, HydraClientError } from '../../../helper/hydraClient.js';
+import { forBallot } from '../../../helper/hydraClient.js';
 import { credentialHrp, responderRoleFor } from '../../../helper/voterCredential.js';
 import { voteWriteLimiter } from '../../../helper/rateLimiters.js';
 import { checkVotingWindow } from '../../../helper/votingWindow.js';
@@ -136,6 +136,9 @@ function hydraErrorCode(err) {
   if (code.includes('REPLAY')) return ERROR_CODES.NONCE_STALE;
   return ERROR_CODES.HYDRA_UPSTREAM;
 }
+
+// Voter-facing text for a failed submission; the upstream error is logged, never returned.
+const SUBMISSION_FAILED_MESSAGE = 'Submission failed';
 
 // A VotePackage id is always a 24-char hex Mongo ObjectId string.
 function isObjectIdString(v) {
@@ -519,7 +522,7 @@ router.post('/:ballotId/signature', async (req, res) => {
       return res.status(502).json({
         status: 'error',
         code: hydraErrorCode(result.err),
-        message: `Submission failed: ${result.err?.message || 'unknown'}`,
+        message: SUBMISSION_FAILED_MESSAGE,
         package: await currentPackageView(pkg._id),
       });
     }
@@ -586,7 +589,7 @@ router.post('/:ballotId/submit', async (req, res) => {
     return res.status(502).json({
       status: 'error',
       code: hydraErrorCode(result.err),
-      message: `Submission failed: ${result.err?.message || 'unknown'}`,
+      message: SUBMISSION_FAILED_MESSAGE,
       package: await currentPackageView(pkg._id),
     });
   }
@@ -1048,10 +1051,8 @@ async function submitPackage(pkg, ballot) {
     return { ok: true };
   } catch (err) {
     pkg.status = 'failed';
-    pkg.failureReason =
-      err instanceof HydraClientError
-        ? `${err.code || err.status || 'HYDRA_ERROR'}: ${err.message}`
-        : err.message || 'unknown';
+    console.error(`[votes/submit] package ${pkg._id} failed:`, err);
+    pkg.failureReason = SUBMISSION_FAILED_MESSAGE;
     await pkg.save();
     await nonceManager.release({ userId: pkg.userId, ballotId: ballot._id, nonce: pkg.nonce });
     throw err;
