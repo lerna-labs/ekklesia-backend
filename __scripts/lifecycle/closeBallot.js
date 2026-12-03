@@ -21,6 +21,7 @@ import jwt from 'jsonwebtoken';
 import { parseArgs } from '../scaffold/common/env.js';
 import { loadLocalOverrides } from '../../helper/envOverlay.js';
 import { longFetch } from '../../helper/longFetch.js';
+import { settleCloseTimeoutMs } from '../../helper/hydraTimeouts.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..');
@@ -61,12 +62,12 @@ const adminJwt = jwt.sign({ userId: adminId, signType: 'stake', multiSig: false 
 
 // Per-path timeout for the outbound POST. Must be >= the backend's own
 // timeout to Hydra (hydraClient POST_TIMEOUTS_MS) so we don't abort
-// while the backend is still waiting on Hydra. /settle/close can take
-// up to 15 min server-side (fanout).
+// while the backend is still waiting on Hydra. /settle/close uses the
+// backend's own timeout (HYDRA_SETTLE_CLOSE_TIMEOUT_MS) plus 2 minutes.
 const PATH_TIMEOUTS_MS = {
   '/settle/burn': 12 * 60_000,
   '/settle/finalize': 7 * 60_000,
-  '/settle/close': 18 * 60_000,
+  '/settle/close': settleCloseTimeoutMs() + 2 * 60_000,
 };
 function timeoutForPath(path) {
   for (const [prefix, ms] of Object.entries(PATH_TIMEOUTS_MS)) {
