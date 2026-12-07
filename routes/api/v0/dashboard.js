@@ -851,6 +851,8 @@ router.put('/:ballotId/checkout/multisig', isAuthenticated, getBallot, async (re
       stringToHex(transaction.merkleRoot),
       scriptAddress,
       transaction.multiSig,
+      undefined,
+      { mode: 'cip88' },
     );
   } catch (error) {
     if (respondToProviderFailure(res, error, 'Multisig completeness check')) return;
