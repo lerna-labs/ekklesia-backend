@@ -60,14 +60,15 @@ describe('exceedsThreshold', () => {
   });
 
   test('a zero total never passes', () => {
-    expect(exceedsThreshold(0, 0, { numerator: 0, denominator: 1 })).toBe(false);
+    expect(exceedsThreshold(1, 0, { numerator: 0, denominator: 1 })).toBe(false);
   });
 
   test('uses exact integer arithmetic beyond 2^53', () => {
-    const t = { numerator: 2, denominator: 3 };
-    const total = 12_000_000_000_000_000;
-    expect(exceedsThreshold(8_000_000_000_000_000, total, t)).toBe(false);
-    expect(exceedsThreshold(8_000_000_000_000_002, total, t)).toBe(true);
+    const t = { numerator: 1, denominator: 3 };
+    // 3 * part is 2^53 + 1: Number arithmetic rounds it to 2^53 and says false.
+    expect(exceedsThreshold(3_002_399_751_580_331, 9_007_199_254_740_992, t)).toBe(true);
+    // Exactly one third is not strictly above.
+    expect(exceedsThreshold(3_002_399_751_580_330, 9_007_199_254_740_990, t)).toBe(false);
   });
 });
 
@@ -158,8 +159,8 @@ describe('deriveYesNoAbstainResults', () => {
         { userId: 'c', vote: [yes(0), no(1)] },
       ],
       [
-        ['a', 'drep', 1000],
-        ['b', 'drep', 1],
+        ['a', 'drep', 1],
+        ['b', 'drep', 1000],
         ['c', 'drep', 1],
       ],
       { p },
@@ -167,7 +168,8 @@ describe('deriveYesNoAbstainResults', () => {
     const ext = resultsByGroup.drep.yesNoAbstain;
     expect(ext.basis).toBe('count');
     expect(ext.threshold).toEqual({ numerator: 1, denominator: 2 });
-    // Research: 2 Yes, 1 No => 2/3 > 1/2. Tooling: 2 Yes, 1 No => 2/3 > 1/2.
+    // Headcount: Research 2 Yes, 1 No and Tooling 2 Yes, 1 No, both 2/3 > 1/2.
+    // On power Research would be 2/1002 and fail, so this proves the count basis.
     expect(ext.options.map((o) => o.thresholdReached)).toEqual([true, true]);
 
     const exact = derive(
@@ -210,21 +212,20 @@ describe('deriveYesNoAbstainResults', () => {
   });
 
   test('a lovelace-sized total does not lose precision in the verdict', () => {
-    const p = { ...proposal, threshold: { numerator: 2, denominator: 3 } };
-    const big = 4_000_000_000_000_000;
+    const p = { ...proposal, threshold: { numerator: 1, denominator: 3 } };
     const { resultsByGroup } = derive(
       [
         { userId: 'a', vote: [yes(0)] },
         { userId: 'b', vote: [no(0)] },
       ],
       [
-        ['a', 'drep', 2 * big],
-        ['b', 'drep', big],
+        ['a', 'drep', 3_002_399_751_580_331],
+        ['b', 'drep', 6_004_799_503_160_661],
       ],
       { p, ballot: { voteWeighted: true } },
     );
-    // Exactly 2/3 on power: not strictly above.
-    expect(resultsByGroup.drep.yesNoAbstain.options[0].thresholdReached).toBe(false);
+    // Yes + No is exactly 2^53 and 3 * Yes is 2^53 + 1: above one third.
+    expect(resultsByGroup.drep.yesNoAbstain.options[0].thresholdReached).toBe(true);
   });
 
   test('groups are separate and top-level results sum them', () => {

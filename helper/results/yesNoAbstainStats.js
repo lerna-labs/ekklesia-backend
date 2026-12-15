@@ -16,7 +16,7 @@
 // cross-multiplication in BigInt, because a lovelace total times a
 // denominator can pass 2^53.
 
-export const YES_NO_ABSTAIN_CODES = Object.freeze({ NO: 0, YES: 1, ABSTAIN: 2 });
+const YES_NO_ABSTAIN_CODES = Object.freeze({ NO: 0, YES: 1, ABSTAIN: 2 });
 
 /**
  * Return `{numerator, denominator}` (that key order) when `t` is a well-formed
@@ -31,7 +31,7 @@ export function normalizeThreshold(t) {
 }
 
 /** 'votingPower' on a weighted ballot, otherwise 'count'. */
-export function thresholdBasis(ballot) {
+function thresholdBasis(ballot) {
   return ballot?.voteWeighted ? 'votingPower' : 'count';
 }
 
@@ -247,7 +247,7 @@ export function deriveYesNoAbstainResults({ ballot, proposal, votes, votersByUse
 
   const resultsByGroup = {};
   const total = new Map();
-  let abstainTotal = emptyTally();
+  const abstainTotal = emptyTally();
   for (const [group, bucket] of buckets.entries()) {
     const { rows, ext } = finishGroup({ bucket, proposal, ballot, threshold });
     resultsByGroup[group] = { results: rows, totalVotes: bucket.answered.count, yesNoAbstain: ext };
