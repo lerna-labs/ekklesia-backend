@@ -152,7 +152,8 @@ function validatePerMethod(selection, proposal, path) {
       break;
 
     case 'yes-no-abstain':
-      validateYesNoAbstain(selection, optionIds, proposal, path);
+      validateSelectionEntries(selection, optionIds, path);
+      validateYesNoAbstain(selection, proposal, path);
       break;
 
     default:
@@ -190,38 +191,22 @@ function validateSelectionEntries(selection, allowedIds, path) {
   }
 }
 
-// Mirrors Hydra's yes-no-abstain rules: a non-empty list of
-// { option, value } entries, each option declared and listed at most once,
-// each value 0 (No), 1 (Yes) or 2 (Abstain). Options may be left out. A
-// value of 2 is refused when the question requires an answer.
-function validateYesNoAbstain(selection, optionIds, proposal, path) {
+// Mirrors Hydra's yes-no-abstain rules. Entry shape, declared options and
+// duplicates are checked by validateSelectionEntries; this adds the non-empty
+// list, the 0 (No) / 1 (Yes) / 2 (Abstain) codes, and the requireAnswer ban
+// on a per-option Abstain. Options may be left out.
+function validateYesNoAbstain(selection, proposal, path) {
   if (selection.length === 0) {
     err('yes-no-abstain requires at least one { option, value } entry', path);
   }
-  const seen = new Set();
   for (let i = 0; i < selection.length; i++) {
-    const e = selection[i];
-    const p = `${path}[${i}]`;
-    if (
-      !e ||
-      typeof e !== 'object' ||
-      typeof e.option !== 'number' ||
-      typeof e.value !== 'number'
-    ) {
-      err('entries must be {option, value}', p);
+    const { value } = selection[i];
+    const p = `${path}[${i}].value`;
+    if (value !== 0 && value !== 1 && value !== 2) {
+      err('value must be 0 (No), 1 (Yes) or 2 (Abstain)', p);
     }
-    if (!optionIds.has(e.option)) {
-      err(`option ${e.option} not in voteOptions`, `${p}.option`);
-    }
-    if (seen.has(e.option)) {
-      err('duplicate option entry', `${p}.option`);
-    }
-    seen.add(e.option);
-    if (e.value !== 0 && e.value !== 1 && e.value !== 2) {
-      err('value must be 0 (No), 1 (Yes) or 2 (Abstain)', `${p}.value`);
-    }
-    if (e.value === 2 && proposal.requireAnswer === true) {
-      err('this question requires an answer: Abstain on an option is not allowed', `${p}.value`);
+    if (value === 2 && proposal.requireAnswer === true) {
+      err('this question requires an answer: Abstain on an option is not allowed', p);
     }
   }
 }

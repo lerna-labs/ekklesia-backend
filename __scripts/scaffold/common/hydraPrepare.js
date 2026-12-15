@@ -36,7 +36,7 @@ export function namespaceForTitle(title) {
  */
 function thresholdFor(proposal) {
   const t = normalizeThreshold(proposal.threshold);
-  return t ? { threshold: { numerator: t.numerator, denominator: t.denominator } } : {};
+  return t ? { threshold: t } : {};
 }
 
 /**
