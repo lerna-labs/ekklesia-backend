@@ -44,7 +44,7 @@ const cases = [
 ];
 
 describe.each(['prepare', 'prepareUpdate'])('client.%s', (method) => {
-  test.each(cases)('%s refuses %j before calling Hydra', async (net, list, wrong) => {
+  test.each(cases)('%s refuses %j before calling Hydra', async (net, list, wrong, right) => {
     genesis.networkId = net;
     const err = await forEndpoint('http://hydra.example')
       [method](bodyWith(list))
@@ -52,6 +52,7 @@ describe.each(['prepare', 'prepareUpdate'])('client.%s', (method) => {
     expect(err.status).toBe(400);
     expect(err.code).toBe('CREDENTIAL_PREFIX_NETWORK_MISMATCH');
     expect(err.message).toContain(`"${wrong}"`);
+    expect(err.message).toContain(`"${right}"`);
     expect(err.message).toContain(net);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -82,12 +83,13 @@ describe('POST /api/v1/admin/ballots/:id/prepare', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  test.each(cases)('%s answers 400 for %j', async (net, list, wrong) => {
+  test.each(cases)('%s answers 400 for %j', async (net, list, wrong, right) => {
     genesis.networkId = net;
     const res = await post(bodyWith(list));
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('CREDENTIAL_PREFIX_NETWORK_MISMATCH');
     expect(res.body.message).toContain(`"${wrong}"`);
+    expect(res.body.message).toContain(`"${right}"`);
     expect(res.body.message).toContain(net);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
