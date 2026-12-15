@@ -693,6 +693,7 @@ router.get('/:ballotId/proposals/', aggregationLimiter, getBallot, async (req, r
       voteOptions: 1,
       voteIncrement: 1,
       requireAnswer: 1,
+      threshold: 1,
       commentCount: 1,
       voteCount: {
         $size: {

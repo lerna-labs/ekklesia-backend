@@ -1,4 +1,5 @@
 import { deriveProposalTally } from '../helper/results/hydraTally.js';
+import { deriveYesNoAbstainResults } from '../helper/results/yesNoAbstainStats.js';
 
 // ---------------------------------------------------------------------------
 // Minimal fixtures. Ballot is just `{voteWeighted: boolean}`; proposal
@@ -370,5 +371,172 @@ describe('deriveProposalTally — group separation + reconciliation', () => {
     expect(resultsByGroup.pool.totalVotes).toBe(2);
     expect(proposalParticipation.voterCount.drep).toBe(2);
     expect(proposalParticipation.voterCount.pool).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// yes-no-abstain and choice thresholds
+// ---------------------------------------------------------------------------
+
+describe('deriveProposalTally: yes-no-abstain', () => {
+  const proposal = {
+    _id: 'q-yna',
+    voteType: 'yes-no-abstain',
+    requireAnswer: false,
+    threshold: { numerator: 1, denominator: 2 },
+    voteOptions: [
+      { id: 0, label: 'Research' },
+      { id: 1, label: 'Tooling' },
+    ],
+  };
+  const ballot = { voteWeighted: true };
+  const auditFull = makeAudit([
+    voter('drep1a', 'drep', [
+      answer('q-yna', [
+        { option: 0, value: 1 },
+        { option: 1, value: 0 },
+      ]),
+    ]),
+    voter('drep1b', 'drep', [answer('q-yna', [{ option: 0, value: 1 }])]),
+    voter('drep1c', 'drep', [answerAbstain('q-yna')]),
+    voter('pool1a', 'pool', [
+      answer('q-yna', [
+        { option: 0, value: 0 },
+        { option: 1, value: 2 },
+      ]),
+    ]),
+  ]);
+  const votersByUserId = new Map([
+    voterMeta('drep1a', 'drep', 10),
+    voterMeta('drep1b', 'drep', 20),
+    voterMeta('drep1c', 'drep', 30),
+    voterMeta('pool1a', 'pool', 5),
+  ]);
+
+  test('writes generic rows plus the yesNoAbstain extension per group', () => {
+    const { results, resultsByGroup } = deriveProposalTally({
+      ballot,
+      proposal,
+      auditFull,
+      votersByUserId,
+    });
+    expect(results).toEqual([
+      { id: 0, label: 'Research', count: 2, votingPower: 30 },
+      { id: 1, label: 'Tooling', count: 0, votingPower: 0 },
+      { id: 'abstain', label: 'Abstain', count: 1, votingPower: 30 },
+    ]);
+    const drep = resultsByGroup.drep;
+    expect(drep.results).toHaveLength(3);
+    // totalVotes is the distinct non-abstain voter count (existing reconciliation).
+    expect(drep.totalVotes).toBe(2);
+    const ext = drep.yesNoAbstain;
+    expect(ext.basis).toBe('votingPower');
+    expect(ext.answered).toEqual({ count: 3, votingPower: 60 });
+    expect(ext.questionAbstain).toEqual({ count: 1, votingPower: 30 });
+    expect(ext.options[0].yes).toEqual({ count: 2, votingPower: 30 });
+    expect(ext.options[0].abstain).toEqual({ count: 1, votingPower: 30 });
+    expect(ext.options[0].thresholdReached).toBe(true);
+    expect(ext.options[1].yesShare).toEqual({ count: 0, votingPower: 0 });
+    expect(ext.options[1].thresholdReached).toBe(false);
+    expect(resultsByGroup.pool.yesNoAbstain.options[0].thresholdReached).toBe(false);
+    expect(resultsByGroup.pool.thresholdResult).toBeUndefined();
+  });
+
+  test('final tally equals the provisional computation for the same votes', () => {
+    const final = deriveProposalTally({ ballot, proposal, auditFull, votersByUserId });
+    // The provisional cron feeds Vote rows (submittedVote) through the same helper.
+    const rows = [
+      {
+        userId: 'drep1a',
+        vote: [
+          { option: 0, value: 1 },
+          { option: 1, value: 0 },
+        ],
+      },
+      { userId: 'drep1b', vote: [{ option: 0, value: 1 }] },
+      { userId: 'drep1c', vote: ['abstain'] },
+      {
+        userId: 'pool1a',
+        vote: [
+          { option: 0, value: 0 },
+          { option: 1, value: 2 },
+        ],
+      },
+    ];
+    const provisional = deriveYesNoAbstainResults({
+      ballot,
+      proposal,
+      votes: rows,
+      votersByUserId,
+    });
+    expect(final.results).toEqual(provisional.results);
+    for (const g of Object.keys(provisional.resultsByGroup)) {
+      expect(final.resultsByGroup[g].results).toEqual(provisional.resultsByGroup[g].results);
+      expect(final.resultsByGroup[g].yesNoAbstain).toEqual(
+        provisional.resultsByGroup[g].yesNoAbstain,
+      );
+    }
+  });
+});
+
+describe('deriveProposalTally: choice threshold', () => {
+  const base = {
+    _id: 'q-ch',
+    voteType: 'choice',
+    requireAnswer: false,
+    voteOptions: [
+      { id: 1, label: 'Yes' },
+      { id: 2, label: 'No' },
+    ],
+  };
+  const auditFull = makeAudit([
+    voter('d1', 'drep', [answer('q-ch', [1])]),
+    voter('d2', 'drep', [answer('q-ch', [1])]),
+    voter('d3', 'drep', [answer('q-ch', [2])]),
+    voter('d4', 'drep', [answerAbstain('q-ch')]),
+  ]);
+  const votersByUserId = new Map([
+    voterMeta('d1', 'drep', 1),
+    voterMeta('d2', 'drep', 1),
+    voterMeta('d3', 'drep', 10),
+    voterMeta('d4', 'drep', 1),
+  ]);
+
+  test('adds thresholdResult to each group when a threshold is set', () => {
+    const proposal = { ...base, threshold: { numerator: 1, denominator: 2 } };
+    const { resultsByGroup } = deriveProposalTally({
+      ballot: { voteWeighted: false },
+      proposal,
+      auditFull,
+      votersByUserId,
+    });
+    const tr = resultsByGroup.drep.thresholdResult;
+    expect(tr.basis).toBe('count');
+    expect(tr.options[0]).toEqual({
+      id: 1,
+      label: 'Yes',
+      share: { count: 2 / 3, votingPower: 2 / 12 },
+      thresholdReached: true,
+    });
+    expect(tr.options[1].thresholdReached).toBe(false);
+    const weighted = deriveProposalTally({
+      ballot: { voteWeighted: true },
+      proposal,
+      auditFull,
+      votersByUserId,
+    });
+    expect(
+      weighted.resultsByGroup.drep.thresholdResult.options.map((o) => o.thresholdReached),
+    ).toEqual([false, true]);
+  });
+
+  test('leaves the group shape unchanged without a threshold', () => {
+    const { resultsByGroup } = deriveProposalTally({
+      ballot: { voteWeighted: false },
+      proposal: { ...base, threshold: null },
+      auditFull,
+      votersByUserId,
+    });
+    expect(Object.keys(resultsByGroup.drep).sort()).toEqual(['results', 'totalVotes']);
   });
 });

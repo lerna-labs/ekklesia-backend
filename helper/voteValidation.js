@@ -151,6 +151,10 @@ function validatePerMethod(selection, proposal, path) {
       validateLikertGrid(selection, proposal, path);
       break;
 
+    case 'yes-no-abstain':
+      validateYesNoAbstain(selection, optionIds, proposal, path);
+      break;
+
     default:
       err(`unsupported voteType: ${proposal.voteType}`, path);
   }
@@ -183,6 +187,42 @@ function validateSelectionEntries(selection, allowedIds, path) {
       err('duplicate option entry', `${path}[${i}].option`);
     }
     seen.add(e.option);
+  }
+}
+
+// Mirrors Hydra's yes-no-abstain rules: a non-empty list of
+// { option, value } entries, each option declared and listed at most once,
+// each value 0 (No), 1 (Yes) or 2 (Abstain). Options may be left out. A
+// value of 2 is refused when the question requires an answer.
+function validateYesNoAbstain(selection, optionIds, proposal, path) {
+  if (selection.length === 0) {
+    err('yes-no-abstain requires at least one { option, value } entry', path);
+  }
+  const seen = new Set();
+  for (let i = 0; i < selection.length; i++) {
+    const e = selection[i];
+    const p = `${path}[${i}]`;
+    if (
+      !e ||
+      typeof e !== 'object' ||
+      typeof e.option !== 'number' ||
+      typeof e.value !== 'number'
+    ) {
+      err('entries must be {option, value}', p);
+    }
+    if (!optionIds.has(e.option)) {
+      err(`option ${e.option} not in voteOptions`, `${p}.option`);
+    }
+    if (seen.has(e.option)) {
+      err('duplicate option entry', `${p}.option`);
+    }
+    seen.add(e.option);
+    if (e.value !== 0 && e.value !== 1 && e.value !== 2) {
+      err('value must be 0 (No), 1 (Yes) or 2 (Abstain)', `${p}.value`);
+    }
+    if (e.value === 2 && proposal.requireAnswer === true) {
+      err('this question requires an answer: Abstain on an option is not allowed', `${p}.value`);
+    }
   }
 }
 

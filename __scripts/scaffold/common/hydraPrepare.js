@@ -10,6 +10,7 @@
 
 import { Question } from '../../../schema/Question.js';
 import { epochForDate } from '../../../helper/cardanoEpochs.js';
+import { normalizeThreshold } from '../../../helper/results/yesNoAbstainStats.js';
 
 /**
  * Stable namespace string derived from the ballot title.
@@ -29,9 +30,19 @@ export function namespaceForTitle(title) {
 }
 
 /**
+ * `{threshold}` for the voteTypes whose Hydra methods accept one (binary,
+ * single-choice, yes-no-abstain), or `{}` when unset. Key order is fixed
+ * because Hydra hashes the question as sent.
+ */
+function thresholdFor(proposal) {
+  const t = normalizeThreshold(proposal.threshold);
+  return t ? { threshold: { numerator: t.numerator, denominator: t.denominator } } : {};
+}
+
+/**
  * Map a local Proposal document to a Hydra BallotQuestion.
  */
-function proposalToQuestion(proposal) {
+export function proposalToQuestion(proposal) {
   const base = {
     questionId: proposal._id.toString(),
     question: proposal.title,
@@ -72,6 +83,7 @@ function proposalToQuestion(proposal) {
         options,
         minSelections: 1,
         maxSelections: 1,
+        ...thresholdFor(proposal),
       };
     }
     case 'multi-choice': {
@@ -176,6 +188,20 @@ function proposalToQuestion(proposal) {
         method: 'likert',
         options,
         ratingRange,
+      };
+    }
+    case 'yes-no-abstain': {
+      // Yes / No / Abstain per option. Hydra method of the same name;
+      // vote codes 0 No, 1 Yes, 2 Abstain.
+      const options = (proposal.voteOptions || []).map((o) => ({
+        label: o.label,
+        value: Number(o.id),
+      }));
+      return {
+        ...base,
+        method: 'yes-no-abstain',
+        options,
+        ...thresholdFor(proposal),
       };
     }
     default:

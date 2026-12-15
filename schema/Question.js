@@ -113,7 +113,9 @@ const proposalSchema = new Schema(
       // multi-choice (pick min..max; uses minSelections/maxSelections),
       // budget (knapsack: Σ cost ≤ voterBudget, maps to Hydra multi-choice),
       // weighted (point allocation: Σ value = voterBudget, maps to Hydra
-      // weighted), ranked, scale, likert.
+      // weighted), ranked, scale, likert, yes-no-abstain (Yes, No or
+      // Abstain per option, each answered independently; option ids are
+      // integers >= 0; maps to the Hydra method of the same name).
       default: 'choice',
     },
     voteIncrement: {
@@ -137,6 +139,21 @@ const proposalSchema = new Schema(
       type: Number,
       required: false,
       default: 1,
+    },
+    // Optional pass mark for voteType "choice" and "yes-no-abstain", as the
+    // integer fraction numerator / denominator (denominator >= 1,
+    // 0 <= numerator < denominator). An option passes when its share of
+    // those who took a side (Abstain excluded) is strictly above it. The
+    // middleware validates the format only; results compute the verdict.
+    threshold: {
+      type: new Schema(
+        {
+          numerator: { type: Number, required: true },
+          denominator: { type: Number, required: true },
+        },
+        { _id: false },
+      ),
+      default: null,
     },
     // Count bounds for voteType:"multi-choice". minSelections defaults
     // to 1 (empty submissions rejected — voters use abstain to skip);
