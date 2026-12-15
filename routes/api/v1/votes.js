@@ -138,7 +138,7 @@ function hydraErrorCode(err) {
   return ERROR_CODES.HYDRA_UPSTREAM;
 }
 
-// Voter-facing text for a failed submission; the upstream error is logged, never returned.
+// Fixed message for every failed submission except a Hydra refusal, and the stored failureReason for all; the upstream error is only logged.
 const SUBMISSION_FAILED_MESSAGE = 'Submission failed';
 
 // Hydra codes that report a fault on our side or a proxy, not a refusal of the vote.

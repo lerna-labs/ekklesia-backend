@@ -1,5 +1,5 @@
-// A failed Hydra submission must not put the ballot's Hydra endpoint, or any
-// other upstream error text, into a voter-facing response.
+// A failed Hydra submission that is not a Hydra refusal must not put the ballot's
+// Hydra endpoint, or any other upstream error text, into a voter-facing response.
 
 import { jest } from '@jest/globals';
 import request from 'supertest';
