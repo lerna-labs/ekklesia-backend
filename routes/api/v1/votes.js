@@ -79,6 +79,7 @@ router.use(voteWriteLimiter);
  *   NONCE_STALE        — Hydra rejected the submission's nonce as stale
  *                        (replay or out-of-order attempt)
  *   HYDRA_UPSTREAM     — any other Hydra-side failure (timeout, 5xx, etc.)
+ *   (Hydra's own code) — a Hydra 4xx refusal, e.g. INELIGIBLE_VOTER
  *   INTERNAL           — unexpected server error
  */
 export const ERROR_CODES = Object.freeze({
@@ -135,6 +136,39 @@ function hydraErrorCode(err) {
   if (code.includes('NONCE')) return ERROR_CODES.NONCE_STALE;
   if (code.includes('REPLAY')) return ERROR_CODES.NONCE_STALE;
   return ERROR_CODES.HYDRA_UPSTREAM;
+}
+
+// Fixed message for every failed submission except a Hydra refusal, and the stored
+// failureReason for all; the upstream error is only logged.
+const SUBMISSION_FAILED_MESSAGE = 'Submission failed';
+
+// Hydra codes that report a fault on our side or a proxy, not a refusal of the vote.
+const NON_REFUSAL_CODES = new Set(['UNAUTHORIZED', 'INTERNAL_ERROR', 'NON_JSON']);
+
+/**
+ * Response fields for a failed Hydra submission. A Hydra 4xx refusal keeps
+ * its code and reason; everything else is a 502 with the fixed message.
+ */
+function submissionFailure(err) {
+  const hydraCode = typeof err?.code === 'string' ? err.code : '';
+  const refused =
+    err instanceof HydraClientError &&
+    err.status >= 400 &&
+    err.status < 500 &&
+    hydraCode &&
+    !NON_REFUSAL_CODES.has(hydraCode) &&
+    typeof err.reason === 'string' &&
+    err.reason;
+  if (!refused) {
+    return { httpStatus: 502, code: hydraErrorCode(err), message: SUBMISSION_FAILED_MESSAGE };
+  }
+  const normalized = hydraErrorCode(err);
+  return {
+    // A 401 would make the frontend log the voter out.
+    httpStatus: err.status === 401 ? 400 : err.status,
+    code: normalized === ERROR_CODES.HYDRA_UPSTREAM ? hydraCode : normalized,
+    message: err.reason,
+  };
 }
 
 // A VotePackage id is always a 24-char hex Mongo ObjectId string.
@@ -516,10 +550,10 @@ router.post('/:ballotId/signature', async (req, res) => {
     // Fire-and-await: submission is in-line so the caller sees the final state.
     const result = await submitPackage(pkg, ballot).catch((err) => ({ ok: false, err }));
     if (!result.ok) {
-      return res.status(502).json({
+      const { httpStatus, ...failure } = submissionFailure(result.err);
+      return res.status(httpStatus).json({
         status: 'error',
-        code: hydraErrorCode(result.err),
-        message: `Submission failed: ${result.err?.message || 'unknown'}`,
+        ...failure,
         package: await currentPackageView(pkg._id),
       });
     }
@@ -583,10 +617,10 @@ router.post('/:ballotId/submit', async (req, res) => {
 
   const result = await submitPackage(pkg, ballot).catch((err) => ({ ok: false, err }));
   if (!result.ok) {
-    return res.status(502).json({
+    const { httpStatus, ...failure } = submissionFailure(result.err);
+    return res.status(httpStatus).json({
       status: 'error',
-      code: hydraErrorCode(result.err),
-      message: `Submission failed: ${result.err?.message || 'unknown'}`,
+      ...failure,
       package: await currentPackageView(pkg._id),
     });
   }
@@ -1048,10 +1082,8 @@ async function submitPackage(pkg, ballot) {
     return { ok: true };
   } catch (err) {
     pkg.status = 'failed';
-    pkg.failureReason =
-      err instanceof HydraClientError
-        ? `${err.code || err.status || 'HYDRA_ERROR'}: ${err.message}`
-        : err.message || 'unknown';
+    console.error(`[votes/submit] package ${pkg._id} failed:`, err);
+    pkg.failureReason = SUBMISSION_FAILED_MESSAGE;
     await pkg.save();
     await nonceManager.release({ userId: pkg.userId, ballotId: ballot._id, nonce: pkg.nonce });
     throw err;

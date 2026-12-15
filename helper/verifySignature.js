@@ -8,5 +8,4 @@ export {
   verifySignature,
   isPartyToScript,
   validateScriptSignatures,
-  getScriptCriteria,
 } from '@lerna-labs/ekklesia-helpers/crypto';

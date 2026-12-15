@@ -1699,15 +1699,28 @@ components:
         # via externalProposal.snapshot.facets.
         voteType:
           type: string
-          enum: [choice, multi-choice, budget, weighted, ranked, scale, likert]
+          enum: [choice, multi-choice, budget, weighted, ranked, scale, likert, yes-no-abstain]
+          description: >
+            `yes-no-abstain` lets a voter answer Yes, No or Abstain on each
+            declared option independently and skip options. Its option ids
+            must be integers >= 0 (no `abstain` sentinel). It maps to the
+            Hydra method of the same name.
         voteIncrement: { type: number }
         voterBudget: { type: number }
+        threshold:
+          allOf:
+            - $ref: '#/components/schemas/Threshold'
+          nullable: true
+          description: >
+            Optional pass mark. Accepted only on `choice` and
+            `yes-no-abstain` questions; refused on every other voteType.
         requireAnswer:
           type: boolean
           default: false
           description: >
             When true, voters must submit a selection — `{ abstain: true }` is
-            rejected. Default false (permissive): abstain is allowed.
+            rejected. For `yes-no-abstain` a per-option Abstain (value 2) is
+            rejected as well. Default false (permissive): abstain is allowed.
         voteOptions:
           type: array
           minItems: 1
@@ -1771,6 +1784,106 @@ components:
                       - { type: number }
                       - { type: boolean }
 
+    Threshold:
+      type: object
+      required: [numerator, denominator]
+      description: >
+        Pass mark as the integer fraction numerator / denominator, with
+        denominator >= 1 and 0 <= numerator < denominator. An option passes
+        when its share of those who took a side (Abstain excluded) is
+        strictly above the fraction. The share is compared with integer
+        cross-multiplication.
+      properties:
+        numerator: { type: integer, minimum: 0 }
+        denominator: { type: integer, minimum: 1 }
+
+    ResultTally:
+      type: object
+      description: A count of voters and the voting power they hold.
+      properties:
+        count: { type: integer }
+        votingPower: { type: number }
+
+    ResultShare:
+      type: object
+      description: >
+        A ratio in 0..1 on each basis, or null when its denominator is 0.
+      properties:
+        count: { type: number, nullable: true }
+        votingPower: { type: number, nullable: true }
+
+    YesNoAbstainResult:
+      type: object
+      description: >
+        Extension on `resultsByGroup[g]` for `yes-no-abstain` questions. The
+        group's generic `results` rows carry the Yes tally per option, plus
+        an `abstain` row of whole-question abstainers unless `requireAnswer`.
+        Provisional, Hydra-final and certified results carry the same shape.
+      properties:
+        basis:
+          type: string
+          enum: [votingPower, count]
+          description: '`votingPower` on a weighted ballot, otherwise `count`. The threshold is evaluated on this basis.'
+        threshold:
+          allOf:
+            - $ref: '#/components/schemas/Threshold'
+          nullable: true
+        answered:
+          allOf:
+            - $ref: '#/components/schemas/ResultTally'
+          description: Distinct voters with a selection or a whole-question abstain.
+        questionAbstain:
+          allOf:
+            - $ref: '#/components/schemas/ResultTally'
+          description: Voters who abstained on the whole question.
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              label: { type: string }
+              yes: { $ref: '#/components/schemas/ResultTally' }
+              no: { $ref: '#/components/schemas/ResultTally' }
+              abstain:
+                allOf:
+                  - $ref: '#/components/schemas/ResultTally'
+                description: Explicit per-option Abstain plus whole-question abstainers.
+              yesShare:
+                allOf:
+                  - $ref: '#/components/schemas/ResultShare'
+                description: Yes / (Yes + No); null when Yes + No is 0.
+              thresholdReached:
+                type: boolean
+                nullable: true
+                description: Null when the question has no threshold; false when Yes + No is 0.
+
+    ThresholdResult:
+      type: object
+      description: >
+        Extension on `resultsByGroup[g]` for `choice` questions that carry a
+        threshold; absent otherwise. Each option's share is its count (or
+        voting power) over the sum of all options, the Abstain row excluded.
+      properties:
+        basis:
+          type: string
+          enum: [votingPower, count]
+        threshold: { $ref: '#/components/schemas/Threshold' }
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { oneOf: [{ type: number }, { type: string }] }
+              label: { type: string }
+              share:
+                allOf:
+                  - $ref: '#/components/schemas/ResultShare'
+                description: Null when the sum over all options is 0.
+              thresholdReached:
+                type: boolean
+                description: False when the sum over all options is 0.
+
     Pagination:
       type: object
       properties:
@@ -1803,6 +1916,23 @@ components:
                 properties:
                   option: { type: number }
                   weight: { type: number }
+        - type: object
+          required: [questionId, selection]
+          description: >
+            `yes-no-abstain`: a non-empty list of `{ option, value }`
+            entries, each option declared and listed at most once, `value`
+            0 (No), 1 (Yes) or 2 (Abstain). Options may be left out; value 2
+            is refused when the question sets `requireAnswer`.
+          properties:
+            questionId: { type: string }
+            selection:
+              type: array
+              items:
+                type: object
+                required: [option, value]
+                properties:
+                  option: { type: integer }
+                  value: { type: integer, enum: [0, 1, 2] }
         - type: object
           required: [questionId, abstain]
           properties:
@@ -2018,7 +2148,29 @@ components:
               label: { type: string }
               count: { type: integer }
               votingPower: { type: number }
-        resultsByGroup: { type: object, nullable: true }
+        resultsByGroup:
+          type: object
+          nullable: true
+          description: >
+            Per voter group `{ results, totalVotes }`, plus the method
+            extension (`scale`, `ranked`, `likert`, `weighted`). A
+            `yes-no-abstain` question adds `yesNoAbstain`; a `choice`
+            question with a threshold adds `thresholdResult`.
+          additionalProperties:
+            type: object
+            properties:
+              results:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { oneOf: [{ type: number }, { type: string }] }
+                    label: { type: string }
+                    count: { type: integer }
+                    votingPower: { type: number }
+              totalVotes: { type: integer }
+              yesNoAbstain: { $ref: '#/components/schemas/YesNoAbstainResult' }
+              thresholdResult: { $ref: '#/components/schemas/ThresholdResult' }
         ballotParticipation:
           type: object
           nullable: true

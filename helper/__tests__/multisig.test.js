@@ -1,5 +1,12 @@
 import { validateAddress } from '../validateAddress.js';
-import { isPartyToScript, validateScriptSignatures } from '../verifySignature.js';
+import {
+  isPartyToScript,
+  validateScriptSignatures as validateWithOptions,
+} from '../verifySignature.js';
+
+// Time locks count as satisfied, the rule the backend applies to every call.
+const validateScriptSignatures = (payload, address, signatures, script) =>
+  validateWithOptions(payload, address, signatures, script, { mode: 'cip88' });
 
 const generic_payload = '616263313233'; // abc123 in hex
 

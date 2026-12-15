@@ -16,6 +16,7 @@ import { bucketScaleSamplesByGroup, computeScaleStats } from './scaleStats.js';
 import { computeRankedDistribution } from './rankedDistribution.js';
 import { bucketLikertVotesByGroup, computeLikertStats } from './likertStats.js';
 import { bucketWeightedVotesByGroup, computeWeightedStats } from './weightedStats.js';
+import { deriveYesNoAbstainResults, computeThresholdResult } from './yesNoAbstainStats.js';
 import { votesForProposal } from '../hydraEvidence.js';
 
 /**
@@ -162,6 +163,12 @@ function deriveResultsByGroup({ ballot, proposal, votes, votersByUserId }) {
       // the provisional cron applies at line 321-326.
       totalVotes: bucket.distinctVoters.size,
     };
+    const thresholdResult = computeThresholdResult({
+      ballot,
+      proposal,
+      rows: perGroupResults,
+    });
+    if (thresholdResult) resultsByGroup[groupKey].thresholdResult = thresholdResult;
   }
 
   if (['scale', 'ranked', 'likert', 'weighted'].includes(proposal.voteType)) {
@@ -320,8 +327,19 @@ function participatingAbstainersFromEvidence(auditFull, proposalId, votersByUser
 export function deriveProposalTally({ ballot, proposal, auditFull, votersByUserId }) {
   const proposalId = proposal._id.toString();
   const votes = votesForProposal(auditFull, proposalId);
-  const results = deriveTopLevelResults(proposal, votes, votersByUserId);
-  const resultsByGroup = deriveResultsByGroup({ ballot, proposal, votes, votersByUserId });
+  let results;
+  let resultsByGroup;
+  if (proposal.voteType === 'yes-no-abstain') {
+    ({ results, resultsByGroup } = deriveYesNoAbstainResults({
+      ballot,
+      proposal,
+      votes,
+      votersByUserId,
+    }));
+  } else {
+    results = deriveTopLevelResults(proposal, votes, votersByUserId);
+    resultsByGroup = deriveResultsByGroup({ ballot, proposal, votes, votersByUserId });
+  }
   const ballotParticipation = ballotParticipationFromEvidence(auditFull, votersByUserId);
   const proposalParticipation = proposalParticipationFromEvidence(
     auditFull,

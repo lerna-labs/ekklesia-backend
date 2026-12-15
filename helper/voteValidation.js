@@ -151,6 +151,11 @@ function validatePerMethod(selection, proposal, path) {
       validateLikertGrid(selection, proposal, path);
       break;
 
+    case 'yes-no-abstain':
+      validateSelectionEntries(selection, optionIds, path);
+      validateYesNoAbstain(selection, proposal, path);
+      break;
+
     default:
       err(`unsupported voteType: ${proposal.voteType}`, path);
   }
@@ -183,6 +188,26 @@ function validateSelectionEntries(selection, allowedIds, path) {
       err('duplicate option entry', `${path}[${i}].option`);
     }
     seen.add(e.option);
+  }
+}
+
+// Mirrors Hydra's yes-no-abstain rules. Entry shape, declared options and
+// duplicates are checked by validateSelectionEntries; this adds the non-empty
+// list, the 0 (No) / 1 (Yes) / 2 (Abstain) codes, and the requireAnswer ban
+// on a per-option Abstain. Options may be left out.
+function validateYesNoAbstain(selection, proposal, path) {
+  if (selection.length === 0) {
+    err('yes-no-abstain requires at least one { option, value } entry', path);
+  }
+  for (let i = 0; i < selection.length; i++) {
+    const { value } = selection[i];
+    const p = `${path}[${i}].value`;
+    if (value !== 0 && value !== 1 && value !== 2) {
+      err('value must be 0 (No), 1 (Yes) or 2 (Abstain)', p);
+    }
+    if (value === 2 && proposal.requireAnswer === true) {
+      err('this question requires an answer: Abstain on an option is not allowed', p);
+    }
   }
 }
 

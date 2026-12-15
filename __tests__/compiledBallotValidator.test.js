@@ -147,3 +147,75 @@ describe('compiledBallot.validateCompiledBallot', () => {
     expect(r.ok).toBe(true);
   });
 });
+
+describe('compiledBallot.validateCompiledBallot: yes-no-abstain and threshold', () => {
+  function withProposal(overrides) {
+    const p = baseValid();
+    Object.assign(p.proposals[0], overrides);
+    return p;
+  }
+  const ynaOptions = [
+    { id: 0, label: 'Research' },
+    { id: 1, label: 'Tooling' },
+  ];
+
+  test('accepts yes-no-abstain with integer ids >= 0 and a threshold', () => {
+    const p = withProposal({
+      voteType: 'yes-no-abstain',
+      voteOptions: ynaOptions,
+      threshold: { numerator: 1, denominator: 2 },
+    });
+    expect(validateCompiledBallot(p)).toEqual({ ok: true, errors: [] });
+  });
+
+  test('accepts a threshold on choice and none by default', () => {
+    expect(
+      validateCompiledBallot(withProposal({ threshold: { numerator: 2, denominator: 3 } })).ok,
+    ).toBe(true);
+    expect(validateCompiledBallot(withProposal({ threshold: null })).ok).toBe(true);
+  });
+
+  test('refuses a negative, fractional or sentinel option id for yes-no-abstain', () => {
+    for (const id of [-1, 1.5, 'abstain']) {
+      const r = validateCompiledBallot(
+        withProposal({ voteType: 'yes-no-abstain', voteOptions: [{ id, label: 'x' }] }),
+      );
+      expect(r.ok).toBe(false);
+      expect(r.errors.some((e) => e.path === 'proposals[0].voteOptions[0].id')).toBe(true);
+    }
+  });
+
+  test.each(['multi-choice', 'budget', 'weighted', 'ranked', 'scale', 'likert'])(
+    'refuses a threshold on %s',
+    (voteType) => {
+      const r = validateCompiledBallot(
+        withProposal({ voteType, threshold: { numerator: 1, denominator: 2 } }),
+      );
+      expect(r.ok).toBe(false);
+      expect(r.errors.some((e) => e.path === 'proposals[0].threshold')).toBe(true);
+    },
+  );
+
+  test.each([
+    [{ numerator: 1.5, denominator: 2 }],
+    [{ numerator: 1, denominator: 2.5 }],
+    [{ numerator: '1', denominator: 2 }],
+    [{ numerator: 1, denominator: 0 }],
+    [{ numerator: 2, denominator: 2 }],
+    [{ numerator: 3, denominator: 2 }],
+    [{ numerator: -1, denominator: 2 }],
+    [{ numerator: 1 }],
+    [[1, 2]],
+    ['1/2'],
+  ])('refuses threshold %j', (threshold) => {
+    const r = validateCompiledBallot(withProposal({ threshold }));
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.path.startsWith('proposals[0].threshold'))).toBe(true);
+  });
+
+  test('accepts a zero numerator', () => {
+    expect(
+      validateCompiledBallot(withProposal({ threshold: { numerator: 0, denominator: 1 } })).ok,
+    ).toBe(true);
+  });
+});
