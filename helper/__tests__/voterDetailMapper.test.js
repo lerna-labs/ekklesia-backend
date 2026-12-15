@@ -93,6 +93,33 @@ describe('projectVoteEntries', () => {
     ]);
   });
 
+  test('yes-no-abstain → object entries with valueLabel', () => {
+    const proposal = {
+      voteType: 'yes-no-abstain',
+      voteOptions: [
+        { id: 0, label: 'Research' },
+        { id: 1, label: 'Tooling' },
+        { id: 2, label: 'Outreach' },
+      ],
+    };
+    const submitted = [
+      { option: 0, value: 1 },
+      { option: 1, value: 0 },
+      { option: 2, value: 2 },
+    ];
+    expect(projectVoteEntries(submitted, proposal)).toEqual([
+      { option: 0, optionLabel: 'Research', value: 1, valueLabel: 'Yes' },
+      { option: 1, optionLabel: 'Tooling', value: 0, valueLabel: 'No' },
+      { option: 2, optionLabel: 'Outreach', value: 2, valueLabel: 'Abstain' },
+    ]);
+    expect(projectVoteEntries(['abstain'], proposal)).toEqual(['Abstain']);
+  });
+
+  test('other object-entry types carry no valueLabel', () => {
+    const out = projectVoteEntries([{ option: 'stmt-1', value: 4 }], likertProposal);
+    expect(out[0]).not.toHaveProperty('valueLabel');
+  });
+
   test('weighted → object entries, integer values preserved', () => {
     const submitted = [
       { option: 'fund-a', value: 25 },

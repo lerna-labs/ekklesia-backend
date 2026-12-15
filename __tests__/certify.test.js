@@ -290,3 +290,66 @@ describe('deriveProposalTally via authority snapshot', () => {
     expect(proposalParticipation.voterCount.drep).toBe(1);
   });
 });
+
+describe('deriveProposalTally via authority snapshot: yes-no-abstain', () => {
+  const proposal = {
+    _id: 'q1',
+    voteType: 'yes-no-abstain',
+    requireAnswer: false,
+    threshold: { numerator: 1, denominator: 2 },
+    voteOptions: [
+      { id: 0, label: 'Research' },
+      { id: 1, label: 'Tooling' },
+    ],
+  };
+  const auditFull = {
+    voters: [
+      ['drep1a', [{ option: 0, value: 1 }]],
+      ['drep1b', [{ option: 0, value: 0 }]],
+    ].map(([voterId, selection]) => ({
+      voterId,
+      credentialHrp: 'drep',
+      evidence: {
+        specVersion: 'ekklesia/1.0',
+        responderRole: 'drep',
+        answers: [{ questionId: 'q1', selection }],
+      },
+    })),
+  };
+
+  test('verdict uses the authority snapshot power, not the evidence headcount', () => {
+    const snapshot = [
+      { voterId: 'drep1a', votingPower: '900', eligible: true },
+      { voterId: 'drep1b', votingPower: '100', eligible: true },
+    ];
+    const votersByUserId = votersByUserIdFromSnapshot(snapshot, auditFull);
+    const { results, resultsByGroup } = deriveProposalTally({
+      ballot: { voteWeighted: true },
+      proposal,
+      auditFull,
+      votersByUserId,
+    });
+    expect(results[0]).toEqual({ id: 0, label: 'Research', count: 1, votingPower: 900 });
+    const research = resultsByGroup.drep.yesNoAbstain.options[0];
+    expect(research.no).toEqual({ count: 1, votingPower: 100 });
+    expect(research.yesShare.votingPower).toBeCloseTo(0.9);
+    expect(research.thresholdReached).toBe(true);
+  });
+
+  test('an ineligible voter drops out of the verdict', () => {
+    const snapshot = [
+      { voterId: 'drep1a', votingPower: '1', eligible: true },
+      { voterId: 'drep1b', votingPower: '100', eligible: false },
+    ];
+    const votersByUserId = votersByUserIdFromSnapshot(snapshot, auditFull);
+    const { resultsByGroup } = deriveProposalTally({
+      ballot: { voteWeighted: true },
+      proposal,
+      auditFull,
+      votersByUserId,
+    });
+    const research = resultsByGroup.drep.yesNoAbstain.options[0];
+    expect(research.no.count).toBe(0);
+    expect(research.yes.count).toBe(1);
+  });
+});

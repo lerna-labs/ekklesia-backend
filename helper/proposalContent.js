@@ -23,6 +23,7 @@ import blake from 'blakejs';
 import { Ballot } from '../schema/Ballot.js';
 import { Question } from '../schema/Question.js';
 import { canonicalBytes } from './canonicalJson.js';
+import { normalizeThreshold } from './results/yesNoAbstainStats.js';
 
 const SCHEMA_VERSION = '1';
 
@@ -37,10 +38,12 @@ function blake2b256Hex(bytes) {
  */
 function voteRulesFor(proposal) {
   const rules = { requireAnswer: proposal.requireAnswer === true };
+  const threshold = normalizeThreshold(proposal.threshold);
   switch (proposal.voteType) {
     case 'choice':
       rules.minSelections = 1;
       rules.maxSelections = 1;
+      if (threshold) rules.threshold = threshold;
       break;
     case 'multi-choice':
       rules.minSelections = Number.isFinite(Number(proposal.minSelections))
@@ -73,6 +76,9 @@ function voteRulesFor(proposal) {
       };
       break;
     }
+    case 'yes-no-abstain':
+      if (threshold) rules.threshold = threshold;
+      break;
   }
   return rules;
 }

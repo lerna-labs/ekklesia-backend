@@ -67,7 +67,7 @@ function buildBallotDoc(payload, authCtx) {
   };
 }
 
-function buildProposalDoc(p, ballotId) {
+export function buildProposalDoc(p, ballotId) {
   return {
     ballotId,
     ipfsHash: p.ipfsHash ?? null,
@@ -76,6 +76,10 @@ function buildProposalDoc(p, ballotId) {
     voteType: p.voteType ?? 'default',
     voteIncrement: p.voteIncrement ?? 1,
     voterBudget: p.voterBudget ?? 1,
+    ratingRange: p.ratingRange ?? null,
+    minSelections: p.minSelections ?? null,
+    maxSelections: p.maxSelections ?? null,
+    threshold: p.threshold ?? null,
     voteOptions: p.voteOptions,
     requireAnswer: p.requireAnswer === true,
     // Promote upstream snapshot fields into first-class Proposal

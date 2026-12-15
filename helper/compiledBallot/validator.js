@@ -26,7 +26,10 @@ const VOTE_TYPES = new Set([
   'ranked',
   'scale',
   'likert',
+  'yes-no-abstain',
 ]);
+// Vote types whose questions may carry a pass-mark `threshold`.
+const THRESHOLD_VOTE_TYPES = new Set(['choice', 'yes-no-abstain']);
 
 function isNonEmptyString(v, max) {
   return typeof v === 'string' && v.length > 0 && (max == null || v.length <= max);
@@ -283,6 +286,33 @@ function validateVoteOptions(options, path, errors) {
   }
 }
 
+function validateThreshold(t, path, voteType, errors) {
+  if (t == null) return;
+  const type = voteType ?? 'default';
+  if (!THRESHOLD_VOTE_TYPES.has(type)) {
+    errors.push({
+      path,
+      message: 'is only allowed on choice and yes-no-abstain questions',
+    });
+    return;
+  }
+  if (typeof t !== 'object' || Array.isArray(t)) {
+    errors.push({ path, message: 'must be an object { numerator, denominator }' });
+    return;
+  }
+  const { numerator, denominator } = t;
+  if (!Number.isInteger(numerator) || !Number.isInteger(denominator)) {
+    errors.push({ path, message: 'numerator and denominator must be integers' });
+  } else if (denominator < 1) {
+    errors.push({ path: `${path}.denominator`, message: 'must be >= 1' });
+  } else if (numerator < 0 || numerator >= denominator) {
+    errors.push({
+      path: `${path}.numerator`,
+      message: 'must satisfy 0 <= numerator < denominator',
+    });
+  }
+}
+
 function validateProposal(p, i, facetDefs, errors) {
   const path = `proposals[${i}]`;
   if (!p || typeof p !== 'object') {
@@ -307,7 +337,18 @@ function validateProposal(p, i, facetDefs, errors) {
     });
   } else {
     validateVoteOptions(p.voteOptions, `${path}.voteOptions`, errors);
+    if (p.voteType === 'yes-no-abstain') {
+      p.voteOptions.forEach((o, j) => {
+        if (o && typeof o === 'object' && !(Number.isInteger(o.id) && o.id >= 0)) {
+          errors.push({
+            path: `${path}.voteOptions[${j}].id`,
+            message: 'must be an integer >= 0 for yes-no-abstain',
+          });
+        }
+      });
+    }
   }
+  validateThreshold(p.threshold, `${path}.threshold`, p.voteType, errors);
 
   if (p.externalProposal != null) {
     const ep = p.externalProposal;
