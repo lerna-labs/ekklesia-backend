@@ -9,6 +9,7 @@
 //   - Registry lookup by ballotId (or explicit endpoint during /prepare)
 
 import { Agent } from 'undici';
+import { loadGenesis } from './cardanoEpochs.js';
 import { settleCloseTimeoutMs } from './hydraTimeouts.js';
 import { resolveByBallotId, resolveByEndpoint, HydraRegistryError } from './hydraRegistry.js';
 
@@ -90,6 +91,27 @@ export class HydraClientError extends Error {
     this.data = data;
     this.reason = reason;
     if (cause) this.cause = cause;
+  }
+}
+
+export const CREDENTIAL_PREFIX_MISMATCH = 'CREDENTIAL_PREFIX_NETWORK_MISMATCH';
+
+// Refuse a prepare body whose stake prefix belongs to the other network; the network is the Koios genesis networkid.
+async function assertStakePrefixMatchesNetwork(body) {
+  const accepted = body?.ballot?.ekklesia?.acceptedCredentials;
+  if (!Array.isArray(accepted) || !accepted.some((c) => c === 'stake' || c === 'stake_test'))
+    return;
+  const { networkId } = await loadGenesis();
+  if (networkId !== 'Mainnet' && networkId !== 'Testnet') {
+    throw new Error(`Unrecognized Cardano network id: ${JSON.stringify(networkId)}`);
+  }
+  const wrong = networkId === 'Mainnet' ? 'stake_test' : 'stake';
+  if (accepted.includes(wrong)) {
+    const right = networkId === 'Mainnet' ? 'stake' : 'stake_test';
+    throw new HydraClientError(
+      `acceptedCredentials lists "${wrong}", which is not valid on ${networkId}; use "${right}"`,
+      { status: 400, code: CREDENTIAL_PREFIX_MISMATCH },
+    );
   }
 }
 
@@ -203,9 +225,15 @@ function buildClient({ endpoint, apiKey, timeoutMs, retries }) {
     health: () => call('GET', '/health'),
     headInfo: () => call('GET', '/head-info'),
     // Ballot lifecycle — L1 mint/update/cancel
-    prepare: (body) => call('POST', '/prepare', body),
+    prepare: async (body) => {
+      await assertStakePrefixMatchesNetwork(body);
+      return call('POST', '/prepare', body);
+    },
     prepareCancel: (body) => call('POST', '/prepare/cancel', body),
-    prepareUpdate: (body) => call('POST', '/prepare/update', body),
+    prepareUpdate: async (body) => {
+      await assertStakePrefixMatchesNetwork(body);
+      return call('POST', '/prepare/update', body);
+    },
     prepareHandoff: (body) => call('POST', '/prepare/handoff', body),
 
     // Head lifecycle — only /start is exposed. The top-level /close and
