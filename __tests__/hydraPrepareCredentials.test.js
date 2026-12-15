@@ -1,14 +1,6 @@
 // acceptedCredentialsFor picks the stake HRP from the Koios genesis network id.
 
-import { jest } from '@jest/globals';
-
-jest.unstable_mockModule('../schema/Question.js', () => ({ Question: {} }));
-jest.unstable_mockModule('../helper/cardanoEpochs.js', () => ({
-  epochForDate: async () => 1,
-  loadGenesis: async () => ({}),
-}));
-
-const { acceptedCredentialsFor } = await import('../__scripts/scaffold/common/hydraPrepare.js');
+import { acceptedCredentialsFor } from '../__scripts/scaffold/common/hydraPrepare.js';
 
 const groups = { voterGroups: [{ group: 'stake' }] };
 const legacy = { voterType: 'stakeholder' };
