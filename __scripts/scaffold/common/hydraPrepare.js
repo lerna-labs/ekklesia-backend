@@ -9,7 +9,7 @@
 // EkklesiaBallotExtension) — the source of truth for this shape.
 
 import { Question } from '../../../schema/Question.js';
-import { epochForDate } from '../../../helper/cardanoEpochs.js';
+import { epochForDate, loadGenesis } from '../../../helper/cardanoEpochs.js';
 import { normalizeThreshold } from '../../../helper/results/yesNoAbstainStats.js';
 
 /**
@@ -240,9 +240,15 @@ function roleWeightingFor(ballot) {
  * Build the bech32-HRP list accepted as voter credentials for this
  * ballot. Derived from voterGroups when present; legacy voterType
  * inference otherwise. Pool ballots list only `pool`: the pool ID is the
- * SPO identity, and a calidus key only signs for it.
+ * SPO identity, and a calidus key only signs for it. Stake ballots list
+ * `stake` on mainnet and `stake_test` on a testnet, from the Koios genesis
+ * `networkid`; any other value throws.
  */
-function acceptedCredentialsFor(ballot) {
+export function acceptedCredentialsFor(ballot, networkId) {
+  if (networkId !== 'Mainnet' && networkId !== 'Testnet') {
+    throw new Error(`Unrecognized Cardano network id: ${JSON.stringify(networkId)}`);
+  }
+  const stake = networkId === 'Mainnet' ? 'stake' : 'stake_test';
   const groups = Array.isArray(ballot?.voterGroups) ? ballot.voterGroups : [];
   if (groups.length > 0) {
     const out = new Set();
@@ -250,14 +256,14 @@ function acceptedCredentialsFor(ballot) {
       if (g?.group === 'drep') out.add('drep');
       else if (g?.group === 'pool') {
         out.add('pool');
-      } else if (g?.group === 'stake') out.add('stake');
+      } else if (g?.group === 'stake') out.add(stake);
     }
     if (out.size > 0) return [...out];
   }
   const v = (ballot?.voterType || '').toLowerCase();
   if (v.includes('drep')) return ['drep'];
   if (v.includes('pool') || v.includes('spo') || v.includes('pledge')) return ['pool'];
-  return ['stake'];
+  return [stake];
 }
 
 /**
@@ -297,7 +303,7 @@ export async function buildPrepareBody(ballot, opts = {}) {
       namespace,
       votingAuthority: opts.votingAuthority || ballot.voteAuthorityAddress || '',
       context: 'hydra-head',
-      acceptedCredentials: acceptedCredentialsFor(ballot),
+      acceptedCredentials: acceptedCredentialsFor(ballot, (await loadGenesis()).networkId),
       merkleRoot: '', // filled by Hydra
       votingWindow: {
         open: new Date(ballot.votePeriodStart).toISOString(),
