@@ -82,12 +82,13 @@ function defaultRetriesFor(method, path) {
 }
 
 export class HydraClientError extends Error {
-  constructor(message, { status, code, data, cause } = {}) {
+  constructor(message, { status, code, data, reason, cause } = {}) {
     super(message);
     this.name = 'HydraClientError';
     this.status = status;
     this.code = code;
     this.data = data;
+    this.reason = reason;
     if (cause) this.cause = cause;
   }
 }
@@ -135,7 +136,12 @@ async function doFetch({ endpoint, apiKey, path, method = 'GET', body, timeoutMs
         }
         throw new HydraClientError(
           `Hydra ${method} ${path} failed: ${res.status} ${payload?.message || ''}`.trim(),
-          { status: res.status, code: payload?.code, data: payload?.data },
+          {
+            status: res.status,
+            code: payload?.code,
+            data: payload?.data,
+            reason: payload?.message,
+          },
         );
       }
 
