@@ -221,6 +221,8 @@ List proposals for a ballot with sorting and filters.
 - `sort`: `{ "field", "direction" }`
 - `filters`: applied filters
 
+While [results are hidden](#hidden-results), each proposal has `result: null` and `resultsHidden: true`.
+
 ---
 
 ### GET /api/v0/ballots/:ballotId/categories
@@ -251,6 +253,10 @@ Unique tags for proposals in the ballot.
 
 Base path: **/api/v0/proposals**
 
+### Hidden results
+
+While voting is open on a Hydra ballot with provisional results disabled, public endpoints withhold per-option results and other voters' choices and add `resultsHidden: true`. Turnout counts stay, and a signed-in voter still sees their own vote. This applies here, to [the ballot proposal list](#get-apiv0ballotsballotidproposals), to [voter detail](#get-apiv0votersuserid), and to `/api/v1/results/*` and `/api/v1/public/results/*`, where each result has empty `results` and `resultsByGroup`.
+
 ### GET /api/v0/proposals/:proposalId
 
 Get a proposal by ID with voting stats and, when authenticated, the user’s vote.
@@ -263,7 +269,7 @@ Get a proposal by ID with voting stats and, when authenticated, the user’s vot
 
 - `voterVote`: array of vote option IDs or `null`
 - `ballotStatus`: string
-- `results`: object or null
+- `results`: object or null (null while [results are hidden](#hidden-results), with `resultsHidden: true`)
 - `totalVotes`, `totalVoterCount`, `totalVotingPower`: numbers
 
 ---
@@ -290,7 +296,7 @@ Voting results for the proposal (counts and voting power per option).
 
 **Response `200`:** Proposal-like object with:
 
-- `results`: array of `{ value, label, count, votingPower }`
+- `results`: array of `{ value, label, count, votingPower }` (empty while [results are hidden](#hidden-results), with `resultsHidden: true`)
 - `totalVotes`: number
 
 ---
@@ -307,6 +313,7 @@ Results broken down by voter group. Uses stored data when available, otherwise c
 
 - `proposalId`: string
 - `groups`: object — keys are group names; each value has `results` (array of `{ value, label, count, votingPower }`) and `totalVotes`
+- While [results are hidden](#hidden-results), each group's `results` is empty and `resultsHidden` is `true`
 
 ---
 
@@ -759,6 +766,8 @@ Detailed voter info and voting history.
 **Path:** `userId` — user/voter ID (must start with stake, drep, or pool).
 
 **Response `200`:** Object with e.g. `voterType`, `userId`, `votes` (array of ballot/vote details), `ballotsVoted`, `proposalsVoted`, `lastVoteDate`, `lastLogin`.
+
+While [results are hidden](#hidden-results), each affected proposal entry under `votes` has an empty `vote` array and `resultsHidden: true`, unless the caller is signed in as this voter.
 
 **Responses:** `400`, `404`, `500`.
 

@@ -2148,6 +2148,14 @@ components:
               label: { type: string }
               count: { type: integer }
               votingPower: { type: number }
+        resultsHidden:
+          type: boolean
+          description: >
+            Present and true while voting is open on a Hydra ballot without
+            provisional results. `results` and `resultsByGroup` are then empty;
+            `certifiedResults`, `certifiedResultsByGroup`,
+            `participatingAbstainers`, `hydraEvidenceCid` and `hydraResultsCid`
+            are null.
         resultsByGroup:
           type: object
           nullable: true
