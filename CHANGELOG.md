@@ -1,5 +1,22 @@
 # ekklesia-backend
 
+## 1.3.0
+
+### Minor Changes
+
+- d594fc5: Adopt `@lerna-labs/ekklesia-helpers` 4.0.0. The multisig collector now decides whether a vote package has enough signatures with `evaluateNativeScript` in `cip88` mode, which evaluates `sig`, `all`, `any` and `atLeast` scripts at any nesting depth and counts every `before` and `after` time lock as satisfied, matching the Hydra express API. The v0 multisig checkout passes the `cip88` option to `validateScriptSignatures`, and `helper/verifySignature.js` no longer re-exports `getScriptCriteria`.
+- 409e500: Add the `yes-no-abstain` vote type and an optional question `threshold`. A `yes-no-abstain` question lets a voter answer Yes, No or Abstain on each option and skip options, with value 0 for No, 1 for Yes and 2 for Abstain; it maps to the Hydra method of the same name, and `/draft` applies the same rules as Hydra. The `threshold` is an integer fraction `{numerator, denominator}` accepted on `choice` and `yes-no-abstain` questions, sent to Hydra for binary, single-choice and yes-no-abstain, and refused by the compiled-ballot validator on every other vote type. Provisional, Hydra-final and certified results of a `yes-no-abstain` question carry a `yesNoAbstain` extension on each group with Yes, No and Abstain counts and voting power per option, and a `choice` question with a threshold carries `thresholdResult`; an option passes when its share of those who took a side is strictly above the threshold. Existing vote types, results and API shapes are unchanged.
+
+### Patch Changes
+
+- 409e500: Compiled-ballot import now keeps `ratingRange`, `minSelections` and `maxSelections` on each imported question. Before, an imported multi-choice question lost its selection bounds and an imported likert question lost its rating grid.
+- 8c6959b: Vote submission failures now return a fixed message instead of the Hydra error text, and the stored package failure reason no longer carries it.
+- 06cb8b0: Vote submission now returns a Hydra refusal, such as an ineligible credential, with a 4xx status (a Hydra 401 is returned as 400), its code and its reason. Network failures, timeouts and Hydra 5xx answers still return 502.
+- ccf44b4: Raise mongoose to ^9.12.2 (resolves 9.13.2), which fixes GHSA-xfcm-rmv3-crmq and GHSA-25v4-hrwm-qj9f.
+- 7491497: The Hydra prepare calls, including the admin prepare route, now refuse a body whose `acceptedCredentials` lists `stake` on a testnet or `stake_test` on mainnet before it reaches Hydra. The admin route answers 400 with code `CREDENTIAL_PREFIX_NETWORK_MISMATCH`, and the message names the prefix and the network from the Koios genesis network id.
+- 1ff962a: Update the locked `ws` to 7.5.14, the patched release for GHSA-37g9-w4hg-h9qr (memory exhaustion through automatic pong responses, reached through `@cardano-ogmios/client`). Update the locked `cross-spawn` to 7.1.2, the patched release for GHSA-ghv9-86vm-4v8m (command injection on Windows when spawning batch files).
+- db8fb86: Hydra ballot prepare now lists `stake_test` as the accepted stake credential on testnets and `stake` on mainnet, read from the Koios genesis network id. A missing or unrecognized network id stops the prepare with an error.
+
 ## 1.2.1
 
 ### Patch Changes
