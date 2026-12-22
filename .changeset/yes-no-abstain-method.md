@@ -1,5 +1,0 @@
----
-"ekklesia-backend": minor
----
-
-Add the `yes-no-abstain` vote type and an optional question `threshold`. A `yes-no-abstain` question lets a voter answer Yes, No or Abstain on each option and skip options, with value 0 for No, 1 for Yes and 2 for Abstain; it maps to the Hydra method of the same name, and `/draft` applies the same rules as Hydra. The `threshold` is an integer fraction `{numerator, denominator}` accepted on `choice` and `yes-no-abstain` questions, sent to Hydra for binary, single-choice and yes-no-abstain, and refused by the compiled-ballot validator on every other vote type. Provisional, Hydra-final and certified results of a `yes-no-abstain` question carry a `yesNoAbstain` extension on each group with Yes, No and Abstain counts and voting power per option, and a `choice` question with a threshold carries `thresholdResult`; an option passes when its share of those who took a side is strictly above the threshold. Existing vote types, results and API shapes are unchanged.
