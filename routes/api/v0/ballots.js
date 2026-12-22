@@ -19,6 +19,7 @@ import {
 } from '../../../helper/calculateMedians.js';
 import { escapeRegex } from '../../../helper/escapeRegex.js';
 import { aggregationLimiter, publicGetLimiter } from '../../../helper/rateLimiters.js';
+import { areResultsHidden } from '../../../helper/resultsVisibility.js';
 
 router.use(publicGetLimiter);
 
@@ -348,7 +349,8 @@ router.get('/:ballotId', getBallot, async (req, res) => {
  * @param {string} [req.query.categories] - Filter by categories (comma-separated, e.g., 'cat1,cat2')
  *
  * @returns {Object} 200 - Response object containing:
- *   - data: Array of proposal objects with computed fields (commentCount, voteCount, votingPower)
+ *   - data: Array of proposal objects with computed fields (commentCount, voteCount, votingPower).
+ *     While voting is open on a Hydra ballot without provisional results, `result` is null and `resultsHidden` is true.
  *   - pagination: Object with total, page, limit, totalPages
  *   - sort: Object with field and direction
  *   - filters: Object with applied filter values
@@ -765,8 +767,17 @@ router.get('/:ballotId/proposals/', aggregationLimiter, getBallot, async (req, r
     // Fetch the proposals from the database
     const proposals = await Question.aggregate(aggregationPipeline);
 
+    const resultsHidden = areResultsHidden(ballot);
+
     // Calculate medians for scale voteType proposals
     for (const proposal of proposals) {
+      if (resultsHidden) {
+        proposal.result = null;
+        proposal.resultsHidden = true;
+        delete proposal.validVotes;
+        delete proposal.userCaches;
+        continue;
+      }
       if (
         proposal.voteType === 'scale' &&
         proposal.voteOptions &&
