@@ -54,13 +54,19 @@ import { User } from '../../../schema/User.js';
 import * as nonceManager from '../../../helper/nonceManager.js';
 import { forBallot, HydraClientError } from '../../../helper/hydraClient.js';
 import { credentialHrp, responderRoleFor } from '../../../helper/voterCredential.js';
-import { voteWriteLimiter } from '../../../helper/rateLimiters.js';
+import { publicGetLimiter, voteWriteLimiter } from '../../../helper/rateLimiters.js';
 import { checkVotingWindow } from '../../../helper/votingWindow.js';
 import { resolveBallot } from '../../../helper/idResolver.js';
 
 const router = Router();
 
-// Apply the write-path limiter to every mutating broker endpoint.
+// Gives the limiters a per-voter key from a verified token only; grants no access.
+router.use((req, res, next) => {
+  const t = verifyToken(req);
+  if (t.status === 'success') req.auth = { userId: t.userId };
+  next();
+});
+// Counts everything but reads; each GET route below carries the read limiter.
 router.use(voteWriteLimiter);
 
 /**
@@ -689,7 +695,7 @@ router.delete('/:ballotId/package/:packageId', async (req, res) => {
 });
 
 // GET /:ballotId/package/:packageId
-router.get('/:ballotId/package/:packageId', async (req, res) => {
+router.get('/:ballotId/package/:packageId', publicGetLimiter, async (req, res) => {
   const session = requireSession(req, res);
   if (!session) return;
   const ballot = await requireHydraBallot(req, res);
@@ -715,7 +721,7 @@ router.get('/:ballotId/package/:packageId', async (req, res) => {
 // this ballot. Default returns only active (draft / awaiting-signatures /
 // awaiting-submission). Pass ?includeTerminal=true OR ?status=<state>
 // to broaden the filter; ?limit=N (default 10).
-router.get('/:ballotId/packages', async (req, res) => {
+router.get('/:ballotId/packages', publicGetLimiter, async (req, res) => {
   const session = requireSession(req, res);
   if (!session) return;
   const ballot = await requireHydraBallot(req, res);
@@ -907,7 +913,7 @@ export function buildMineView(packages) {
   return { confirmed, inFlight, summary };
 }
 
-router.get('/:ballotId/mine', async (req, res) => {
+router.get('/:ballotId/mine', publicGetLimiter, async (req, res) => {
   const session = requireSession(req, res);
   if (!session) return;
   const ballot = await requireHydraBallot(req, res);

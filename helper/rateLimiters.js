@@ -56,12 +56,13 @@ export const sessionVerificationLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Write-path limit for v1 broker endpoints (draft/signature/submit).
-// Session-authenticated, so keyed by userId when available — falls back to IP.
+// Write-path limit for v1 broker endpoints (draft/signature/submit/delete).
+// Keyed by userId when the request carries a verified session, else by IP.
 export const voteWriteLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,
   keyGenerator: userOrIpKey,
+  skip: (req) => ['GET', 'HEAD', 'OPTIONS'].includes(req.method),
   message: {
     status: 'error',
     message: 'Too many vote operations. Slow down.',
