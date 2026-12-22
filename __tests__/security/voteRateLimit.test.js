@@ -18,10 +18,12 @@ await jest.unstable_mockModule('../../helper/idResolver.js', () => ({
 }));
 
 const { default: votes } = await import('../../routes/api/v1/votes.js');
+const { publicGetLimiter } = await import('../../helper/rateLimiters.js');
 
 const app = buildApp((a) => {
   a.set('trust proxy', 1);
   a.use('/api/v1/votes', votes);
+  a.get('/public', publicGetLimiter, (req, res) => res.sendStatus(200));
 });
 
 const BASE = '/api/v1/votes/507f1f77bcf86cd799439011';
@@ -78,6 +80,13 @@ describe('rate limits on /api/v1/votes', () => {
       expect((await send('get', path, busy)).status).toBe(429);
     }
     expect((await send('get', '/mine', { ip, token: voter('drep1_quiet') })).status).toBe(404);
+  });
+
+  test('vote reads and public reads do not share a counter', async () => {
+    const who = { ip: '198.51.100.7' };
+    expect(await statuses(120, 'get', '/mine', who)).toEqual([401]);
+    expect((await send('get', '/mine', who)).status).toBe(429);
+    expect((await request(app).get('/public').set('X-Forwarded-For', who.ip)).status).toBe(200);
   });
 
   test('missing, forged and expired tokens share the per-IP bucket', async () => {
