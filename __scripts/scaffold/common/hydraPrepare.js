@@ -9,7 +9,8 @@
 // EkklesiaBallotExtension) — the source of truth for this shape.
 
 import { Question } from '../../../schema/Question.js';
-import { epochForDate } from '../../../helper/cardanoEpochs.js';
+import { epochForDate, loadGenesis } from '../../../helper/cardanoEpochs.js';
+import { normalizeThreshold } from '../../../helper/results/yesNoAbstainStats.js';
 
 /**
  * Stable namespace string derived from the ballot title.
@@ -29,9 +30,19 @@ export function namespaceForTitle(title) {
 }
 
 /**
+ * `{threshold}` for the voteTypes whose Hydra methods accept one (binary,
+ * single-choice, yes-no-abstain), or `{}` when unset. Key order is fixed
+ * because Hydra hashes the question as sent.
+ */
+function thresholdFor(proposal) {
+  const t = normalizeThreshold(proposal.threshold);
+  return t ? { threshold: t } : {};
+}
+
+/**
  * Map a local Proposal document to a Hydra BallotQuestion.
  */
-function proposalToQuestion(proposal) {
+export function proposalToQuestion(proposal) {
   const base = {
     questionId: proposal._id.toString(),
     question: proposal.title,
@@ -72,6 +83,7 @@ function proposalToQuestion(proposal) {
         options,
         minSelections: 1,
         maxSelections: 1,
+        ...thresholdFor(proposal),
       };
     }
     case 'multi-choice': {
@@ -178,6 +190,20 @@ function proposalToQuestion(proposal) {
         ratingRange,
       };
     }
+    case 'yes-no-abstain': {
+      // Yes / No / Abstain per option. Hydra method of the same name;
+      // vote codes 0 No, 1 Yes, 2 Abstain.
+      const options = (proposal.voteOptions || []).map((o) => ({
+        label: o.label,
+        value: Number(o.id),
+      }));
+      return {
+        ...base,
+        method: 'yes-no-abstain',
+        options,
+        ...thresholdFor(proposal),
+      };
+    }
     default:
       throw new Error(`Unsupported voteType: ${proposal.voteType}`);
   }
@@ -214,9 +240,15 @@ function roleWeightingFor(ballot) {
  * Build the bech32-HRP list accepted as voter credentials for this
  * ballot. Derived from voterGroups when present; legacy voterType
  * inference otherwise. Pool ballots list only `pool`: the pool ID is the
- * SPO identity, and a calidus key only signs for it.
+ * SPO identity, and a calidus key only signs for it. Stake ballots list
+ * `stake` on mainnet and `stake_test` on a testnet, from the Koios genesis
+ * `networkid`; any other value throws.
  */
-function acceptedCredentialsFor(ballot) {
+export function acceptedCredentialsFor(ballot, networkId) {
+  if (networkId !== 'Mainnet' && networkId !== 'Testnet') {
+    throw new Error(`Unrecognized Cardano network id: ${JSON.stringify(networkId)}`);
+  }
+  const stake = networkId === 'Mainnet' ? 'stake' : 'stake_test';
   const groups = Array.isArray(ballot?.voterGroups) ? ballot.voterGroups : [];
   if (groups.length > 0) {
     const out = new Set();
@@ -224,14 +256,14 @@ function acceptedCredentialsFor(ballot) {
       if (g?.group === 'drep') out.add('drep');
       else if (g?.group === 'pool') {
         out.add('pool');
-      } else if (g?.group === 'stake') out.add('stake');
+      } else if (g?.group === 'stake') out.add(stake);
     }
     if (out.size > 0) return [...out];
   }
   const v = (ballot?.voterType || '').toLowerCase();
   if (v.includes('drep')) return ['drep'];
   if (v.includes('pool') || v.includes('spo') || v.includes('pledge')) return ['pool'];
-  return ['stake'];
+  return [stake];
 }
 
 /**
@@ -271,7 +303,7 @@ export async function buildPrepareBody(ballot, opts = {}) {
       namespace,
       votingAuthority: opts.votingAuthority || ballot.voteAuthorityAddress || '',
       context: 'hydra-head',
-      acceptedCredentials: acceptedCredentialsFor(ballot),
+      acceptedCredentials: acceptedCredentialsFor(ballot, (await loadGenesis()).networkId),
       merkleRoot: '', // filled by Hydra
       votingWindow: {
         open: new Date(ballot.votePeriodStart).toISOString(),

@@ -20,7 +20,12 @@ import {
   writeCompiledBallot,
   CompiledBallotWriteError,
 } from '../../../../helper/compiledBallot/writer.js';
-import { forBallot, forEndpoint, HydraClientError } from '../../../../helper/hydraClient.js';
+import {
+  forBallot,
+  forEndpoint,
+  HydraClientError,
+  CREDENTIAL_PREFIX_MISMATCH,
+} from '../../../../helper/hydraClient.js';
 import { writeFinalResult } from '../../../../crons/10minAggregateVotes.js';
 import { certifyBallot, CertifyError } from '../../../../helper/results/certify.js';
 import { VoterPowerSnapshot } from '../../../../schema/VoterPowerSnapshot.js';
@@ -113,6 +118,9 @@ router.use(isAdmin);
 
 function handleHydraError(err, res) {
   if (err instanceof HydraClientError) {
+    if (err.code === CREDENTIAL_PREFIX_MISMATCH) {
+      return res.status(400).json({ status: 'error', code: err.code, message: err.message });
+    }
     // 409 CONFLICT from Hydra is operator-actionable (HEAD_NOT_CLOSEABLE
     // from driveHeadToFinal, or "finalize-response.json already present in
     // staging" from /start post-finalize — see the BACKEND_TALLY_DERIVATIONS

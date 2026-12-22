@@ -18,6 +18,10 @@ import {
 import { forBallot, HydraClientError } from '../helper/hydraClient.js';
 import { buildVotersByUserId } from '../helper/hydraEvidence.js';
 import { deriveProposalTally } from '../helper/results/hydraTally.js';
+import {
+  computeThresholdResult,
+  deriveYesNoAbstainResults,
+} from '../helper/results/yesNoAbstainStats.js';
 
 // Runs every ~10 minutes (see crons/10min.js wiring). Produces provisional
 // tallies for every proposal that has recent activity.
@@ -174,7 +178,7 @@ export async function tallyProposalProvisional(proposalId, opts = {}) {
     { $project: { _id: 1, count: 1, votingPower: 1 } },
   ]);
 
-  const resultsWithLabels = proposal.voteOptions.map((option) => {
+  let resultsWithLabels = proposal.voteOptions.map((option) => {
     const match = voteAggregation.find((r) => r._id == option.id);
     return {
       id: option.id,
@@ -232,7 +236,7 @@ export async function tallyProposalProvisional(proposalId, opts = {}) {
     },
   ]);
 
-  const resultsByGroup = {};
+  let resultsByGroup = {};
   for (const row of byGroupAggregation) {
     const groupKey = row._id.voterGroup;
     if (!resultsByGroup[groupKey]) {
@@ -270,8 +274,21 @@ export async function tallyProposalProvisional(proposalId, opts = {}) {
     }
   }
 
+  if (proposal.voteType === 'choice') {
+    for (const group of Object.values(resultsByGroup)) {
+      const thresholdResult = computeThresholdResult({
+        ballot,
+        proposal,
+        rows: group.results,
+      });
+      if (thresholdResult) group.thresholdResult = thresholdResult;
+    }
+  }
+
   // Augment per-group results with scale/ranked sub-objects and
-  // ballot-level participation. Pulls the raw Vote rows once and
+  // ballot-level participation, and build the yes-no-abstain rows and
+  // per-group extension (its per-voter Yes / No / Abstain answers cannot come
+  // out of the generic $unwind rows above). Pulls the raw Vote rows once and
   // joins against UserCache for voterGroup + votingPower; the
   // existing aggregations above don't expose enough structure for
   // the helpers (which want per-voter rows, not pre-grouped tallies).
@@ -279,7 +296,8 @@ export async function tallyProposalProvisional(proposalId, opts = {}) {
     proposal.voteType === 'scale' ||
     proposal.voteType === 'ranked' ||
     proposal.voteType === 'likert' ||
-    proposal.voteType === 'weighted'
+    proposal.voteType === 'weighted' ||
+    proposal.voteType === 'yes-no-abstain'
   ) {
     const rawVotes = await Vote.find({
       proposalId,
@@ -296,12 +314,30 @@ export async function tallyProposalProvisional(proposalId, opts = {}) {
       .select('userId voterGroup votingPower')
       .lean();
     const votersByUserId = new Map(voterRows.map((v) => [v.userId, v]));
+    if (proposal.voteType === 'yes-no-abstain') {
+      // Voters without a UserCache row count with power 1 in the 'default'
+      // group, as in the aggregations above.
+      for (const id of voterIds) {
+        if (!votersByUserId.has(id)) {
+          votersByUserId.set(id, { userId: id, voterGroup: 'default', votingPower: 1 });
+        }
+      }
+    }
     const votesForHelpers = rawVotes.map((v) => ({
       userId: v.userId,
       vote: Array.isArray(v.submittedVote) ? v.submittedVote : v.vote,
     }));
 
-    if (proposal.voteType === 'scale') {
+    if (proposal.voteType === 'yes-no-abstain') {
+      const derived = deriveYesNoAbstainResults({
+        ballot,
+        proposal,
+        votes: votesForHelpers,
+        votersByUserId,
+      });
+      resultsWithLabels = derived.results;
+      resultsByGroup = derived.resultsByGroup;
+    } else if (proposal.voteType === 'scale') {
       const samplesByGroup = bucketScaleSamplesByGroup(votesForHelpers, votersByUserId);
       for (const [group, samples] of samplesByGroup.entries()) {
         if (!resultsByGroup[group]) continue;

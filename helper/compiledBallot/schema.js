@@ -98,7 +98,10 @@ export const COMPILED_BALLOT_SHAPE = Object.freeze({
         },
       },
       title: `string ≤ ${MAX.title}`,
-      voteType: '"choice" | "multi-choice" | "budget" | "weighted" | "ranked" | "scale" | "likert"',
+      voteType:
+        '"choice" | "multi-choice" | "budget" | "weighted" | "ranked" | "scale" | "likert" | "yes-no-abstain"',
+      threshold:
+        '{ numerator: integer, denominator: integer } (optional; choice and yes-no-abstain only; denominator >= 1, 0 <= numerator < denominator; an option passes when its share of those who took a side is strictly above the fraction)',
       minSelections: 'number (optional; multi-choice only — default 1 when unset)',
       maxSelections:
         'number (optional; multi-choice only — defaults to voteOptions.length when unset)',

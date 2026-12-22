@@ -496,4 +496,106 @@ runDescribe('aggregateVotes grouped results', () => {
     expect(result.proposalParticipation.totalVotingPower.drep).toBe(120); // 150 − 30
     expect(result.ballotParticipation.totalVotingPower.drep).toBe(120);
   });
+  maybeTest('yes-no-abstain: generic rows plus the yesNoAbstain extension per group', async () => {
+    const ballot = await Ballot.create(makeBallot(BALLOT_TITLE_PREFIX + runId + ' yna'));
+    const proposal = await Question.create({
+      ...makeProposal(ballot._id, {
+        voteOptions: [
+          { id: 0, label: 'Research' },
+          { id: 1, label: 'Tooling' },
+        ],
+      }),
+      voteType: 'yes-no-abstain',
+      requireAnswer: false,
+      threshold: { numerator: 1, denominator: 2 },
+    });
+    await UserCache.insertMany(
+      makeUserCaches(ballot._id, [
+        { userId: 'yna-drep-1', voterGroup: 'drep', votingPower: 10 },
+        { userId: 'yna-drep-2', voterGroup: 'drep', votingPower: 20 },
+        { userId: 'yna-drep-3', voterGroup: 'drep', votingPower: 30 },
+        { userId: 'yna-pool-1', voterGroup: 'pool', votingPower: 5 },
+      ]),
+    );
+    const answers = {
+      'yna-drep-1': [
+        { option: 0, value: 1 },
+        { option: 1, value: 0 },
+      ],
+      'yna-drep-2': [{ option: 0, value: 1 }],
+      'yna-drep-3': ['abstain'],
+      'yna-pool-1': [{ option: 0, value: 0 }],
+    };
+    await Vote.insertMany(
+      Object.entries(answers).map(([userId, v]) => ({
+        ballotId: ballot._id,
+        proposalId: proposal._id,
+        userId,
+        vote: v,
+        submittedVote: v,
+        submittedAt: new Date(),
+      })),
+    );
+
+    await aggregateVotes();
+
+    const result = await Result.findOne({ proposalId: proposal._id }).lean();
+    expect(result.results).toEqual([
+      { id: 0, label: 'Research', count: 2, votingPower: 30 },
+      { id: 1, label: 'Tooling', count: 0, votingPower: 0 },
+      { id: 'abstain', label: 'Abstain', count: 1, votingPower: 30 },
+    ]);
+    const drep = result.resultsByGroup.drep;
+    expect(drep.results).toEqual(result.results);
+    expect(drep.totalVotes).toBe(2);
+    const ext = drep.yesNoAbstain;
+    expect(ext.basis).toBe('votingPower');
+    expect(ext.threshold).toEqual({ numerator: 1, denominator: 2 });
+    expect(ext.answered).toEqual({ count: 3, votingPower: 60 });
+    expect(ext.questionAbstain).toEqual({ count: 1, votingPower: 30 });
+    expect(ext.options[0].yes).toEqual({ count: 2, votingPower: 30 });
+    expect(ext.options[0].abstain).toEqual({ count: 1, votingPower: 30 });
+    expect(ext.options[0].thresholdReached).toBe(true);
+    expect(ext.options[1].thresholdReached).toBe(false);
+    expect(result.resultsByGroup.pool.yesNoAbstain.options[0].thresholdReached).toBe(false);
+  });
+
+  maybeTest('choice with a threshold: thresholdResult per group', async () => {
+    const ballot = await Ballot.create(makeBallot(BALLOT_TITLE_PREFIX + runId + ' threshold'));
+    const proposal = await Question.create({
+      ...makeProposal(ballot._id, { abstainAllowed: true }),
+      threshold: { numerator: 1, denominator: 2 },
+    });
+    await UserCache.insertMany(
+      makeUserCaches(ballot._id, [
+        { userId: 'thr-1', voterGroup: 'drep', votingPower: 10 },
+        { userId: 'thr-2', voterGroup: 'drep', votingPower: 10 },
+        { userId: 'thr-3', voterGroup: 'drep', votingPower: 100 },
+      ]),
+    );
+    await Vote.insertMany(
+      [
+        ['thr-1', [1]],
+        ['thr-2', [1]],
+        ['thr-3', [2]],
+      ].map(([userId, v]) => ({
+        ballotId: ballot._id,
+        proposalId: proposal._id,
+        userId,
+        vote: v,
+        submittedVote: v,
+        submittedAt: new Date(),
+      })),
+    );
+
+    await aggregateVotes();
+
+    const result = await Result.findOne({ proposalId: proposal._id }).lean();
+    const tr = result.resultsByGroup.drep.thresholdResult;
+    expect(tr.basis).toBe('votingPower');
+    expect(tr.threshold).toEqual({ numerator: 1, denominator: 2 });
+    expect(tr.options.map((o) => o.thresholdReached)).toEqual([false, true]);
+    expect(tr.options[0].share.count).toBeCloseTo(2 / 3);
+    expect(tr.options[0].share.votingPower).toBeCloseTo(20 / 120);
+  });
 });
