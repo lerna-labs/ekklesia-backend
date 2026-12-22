@@ -30,6 +30,7 @@
 // authenticated userId matches the package's userId.
 
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import mongoose from 'mongoose';
 import { verifyToken } from '../../../helper/verifyToken.js';
 import { Ballot } from '../../../schema/Ballot.js';
@@ -54,13 +55,38 @@ import { User } from '../../../schema/User.js';
 import * as nonceManager from '../../../helper/nonceManager.js';
 import { forBallot, HydraClientError } from '../../../helper/hydraClient.js';
 import { credentialHrp, responderRoleFor } from '../../../helper/voterCredential.js';
-import { voteWriteLimiter } from '../../../helper/rateLimiters.js';
+import { ipFallbackKey } from '../../../helper/rateLimiters.js';
 import { checkVotingWindow } from '../../../helper/votingWindow.js';
 import { resolveBallot } from '../../../helper/idResolver.js';
 
 const router = Router();
 
-// Apply the write-path limiter to every mutating broker endpoint.
+// Limit key only, grants no access: the verified token's voter, else the IP.
+function voterOrIpKey(req) {
+  const t = verifyToken(req);
+  return t.status === 'success' ? t.userId : ipFallbackKey(req);
+}
+
+// Defined here: rateLimiters.js importing verifyToken would load .env before its limiters exist.
+const voteWriteLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  keyGenerator: voterOrIpKey,
+  skip: (req) => ['GET', 'HEAD', 'OPTIONS'].includes(req.method),
+  message: { status: 'error', message: 'Too many vote operations. Slow down.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+const voteReadLimiter = rateLimit({
+  windowMs: Number(process.env.PUBLIC_GET_WINDOW_MS) || 60 * 1000,
+  max: Number(process.env.PUBLIC_GET_MAX) || 120,
+  keyGenerator: voterOrIpKey,
+  message: { status: 'error', message: 'Rate limit exceeded' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Counts everything but reads; each GET route below carries the read limiter.
 router.use(voteWriteLimiter);
 
 /**
@@ -689,7 +715,7 @@ router.delete('/:ballotId/package/:packageId', async (req, res) => {
 });
 
 // GET /:ballotId/package/:packageId
-router.get('/:ballotId/package/:packageId', async (req, res) => {
+router.get('/:ballotId/package/:packageId', voteReadLimiter, async (req, res) => {
   const session = requireSession(req, res);
   if (!session) return;
   const ballot = await requireHydraBallot(req, res);
@@ -715,7 +741,7 @@ router.get('/:ballotId/package/:packageId', async (req, res) => {
 // this ballot. Default returns only active (draft / awaiting-signatures /
 // awaiting-submission). Pass ?includeTerminal=true OR ?status=<state>
 // to broaden the filter; ?limit=N (default 10).
-router.get('/:ballotId/packages', async (req, res) => {
+router.get('/:ballotId/packages', voteReadLimiter, async (req, res) => {
   const session = requireSession(req, res);
   if (!session) return;
   const ballot = await requireHydraBallot(req, res);
@@ -907,7 +933,7 @@ export function buildMineView(packages) {
   return { confirmed, inFlight, summary };
 }
 
-router.get('/:ballotId/mine', async (req, res) => {
+router.get('/:ballotId/mine', voteReadLimiter, async (req, res) => {
   const session = requireSession(req, res);
   if (!session) return;
   const ballot = await requireHydraBallot(req, res);
