@@ -56,8 +56,10 @@ This document describes the REST API for the Ekklesia voting backend: endpoints,
 |----------|--------|--------|-------------------------|
 | `POST /api/v0/session` (nonce) | 5 requests | 1 minute per IP | `429` body: `{ "status": "error", "message": "Too many nonce requests. Please try again later." }` |
 | `PUT /api/v0/session` (verify) | 10 requests | 1 minute per IP | `429` body: `{ "status": "error", "message": "Too many authentication attempts. Please try again later." }` |
+| `POST` and `DELETE` under `/api/v1/votes` | 30 requests | 1 minute per signed-in voter, otherwise per IP | `429` body: `{ "status": "error", "message": "Too many vote operations. Slow down." }` |
+| `GET` under `/api/v1/votes` | 120 requests (`PUBLIC_GET_MAX`), counted apart from other reads | 1 minute (`PUBLIC_GET_WINDOW_MS`) per signed-in voter, otherwise per IP | `429` body: `{ "status": "error", "message": "Rate limit exceeded" }` |
 
-Standard `RateLimit-*` headers are sent when applicable. No other endpoints are rate-limited in the current implementation.
+Standard `RateLimit-*` headers are sent when applicable. The table is not a complete list of the rate-limited endpoints.
 
 ---
 
