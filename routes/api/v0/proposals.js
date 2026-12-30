@@ -13,8 +13,16 @@ import { cacheControl } from '../../../helper/cacheControl.js';
 import { getProposal } from '../../../helper/middleWare.js';
 import { verifyToken } from '../../../helper/verifyToken.js';
 import { publicGetLimiter } from '../../../helper/rateLimiters.js';
+import { areResultsHidden } from '../../../helper/resultsVisibility.js';
 
 router.use(publicGetLimiter);
+
+async function areProposalResultsHidden(proposal) {
+  const ballot = await Ballot.findById(proposal.ballotId)
+    .select('source provisionalResultsEnabled votePeriodStart votePeriodEnd')
+    .lean();
+  return areResultsHidden(ballot);
+}
 
 /**
  * @route GET /api/v0/proposals/:proposalId
@@ -27,7 +35,8 @@ router.use(publicGetLimiter);
  *   - All standard proposal fields (title, description, voteType, voteOptions, etc.)
  *   - voterVote: Array of vote option IDs the authenticated voter selected, or null if not voted or not authenticated
  *   - ballotStatus: Status of the parent ballot ("live", "closed", or "upcoming")
- *   - results: Calculated voting results object (null if not yet calculated)
+ *   - results: Calculated voting results object (null if not yet calculated, or while hidden)
+ *   - resultsHidden: true while voting is open on a Hydra ballot without provisional results
  *   - totalVotes: Total number of submitted votes on this proposal
  *   - totalVoterCount: Total number of voters eligible to vote in the parent ballot
  *   - totalVotingPower: Total voting power across all eligible voters in the parent ballot
@@ -65,7 +74,6 @@ router.get('/:proposalId', cacheControl(300), getProposal, async (req, res) => {
   }
 
   // fetch results
-  // !! needs to be removed if preliminary voting is false
   const results = await Result.findOne({
     proposalId,
   }).lean();
@@ -85,6 +93,10 @@ router.get('/:proposalId', cacheControl(300), getProposal, async (req, res) => {
   // add additional fields to proposal object
   proposal.ballotStatus = ballot.status;
   proposal.results = results?.results;
+  if (areResultsHidden(ballot)) {
+    proposal.results = null;
+    proposal.resultsHidden = true;
+  }
   proposal.totalVotes = totalVotes;
   proposal.totalVoterCount = totalVoterCount;
   proposal.totalVotingPower = totalVotingPower;
@@ -135,10 +147,21 @@ router.get('/:proposalId/comments', getProposal, async (req, res) => {
  *
  * @param {string} req.params.proposalId - MongoDB ObjectId of the proposal
  * @returns {Object} 200 - { proposalId, groups: { "<voterGroup>": { results: [{ value, label, count, votingPower }], totalVotes }, ... } }
+ *   While results are hidden, each `results` is empty and `resultsHidden` is true.
  */
 router.get('/:proposalId/results/grouped', getProposal, async (req, res) => {
   const { proposalId, proposal } = req;
   const ballotId = proposal.ballotId;
+
+  const resultsHidden = await areProposalResultsHidden(proposal);
+  const sendGroups = (groups) => {
+    const body = { proposalId: proposalId.toString(), groups };
+    if (resultsHidden) {
+      for (const group of Object.values(groups)) group.results = [];
+      body.resultsHidden = true;
+    }
+    return res.status(200).json(body);
+  };
 
   const resultDoc = await Result.findOne({ proposalId }).lean();
 
@@ -159,7 +182,7 @@ router.get('/:proposalId/results/grouped', getProposal, async (req, res) => {
         totalVotes: groupData.totalVotes ?? results.reduce((sum, r) => sum + r.count, 0),
       };
     }
-    return res.status(200).json({ proposalId: proposalId.toString(), groups });
+    return sendGroups(groups);
   }
 
   // Fallback: on-the-fly aggregation (mirror cron: unwind submittedVote, group by voterGroup + vote value)
@@ -230,7 +253,7 @@ router.get('/:proposalId/results/grouped', getProposal, async (req, res) => {
     }
   }
 
-  return res.status(200).json({ proposalId: proposalId.toString(), groups });
+  return sendGroups(groups);
 });
 
 /**
@@ -248,6 +271,7 @@ router.get('/:proposalId/results/grouped', getProposal, async (req, res) => {
  *     - count: Number of votes cast for this option
  *     - votingPower: Total voting power of votes cast for this option
  *   - totalVotes: Total number of submitted votes across all options
+ *   - resultsHidden: true while voting is open on a Hydra ballot without provisional results; `results` is then empty
  * @returns {Object} 400 - Error if proposal ID format is invalid (handled by getProposal middleware)
  * @returns {Object} 404 - Error if proposal not found (handled by getProposal middleware)
  * @returns {Object} 500 - Server error
@@ -337,6 +361,10 @@ router.get('/:proposalId/results', getProposal, async (req, res) => {
   // add additional fields to proposal object
   response.results = resultsWithLabels;
   response.totalVotes = voteAggregation.reduce((acc, result) => acc + result.count, 0);
+  if (await areProposalResultsHidden(proposal)) {
+    response.results = [];
+    response.resultsHidden = true;
+  }
 
   return res.status(200).json(response); // Return the processed response instead of raw aggregation
 });

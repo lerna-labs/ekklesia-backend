@@ -10,6 +10,8 @@ import { validateAddress } from '../../../helper/validateAddress.js';
 import { cacheControl } from '../../../helper/cacheControl.js';
 import { projectVoteEntries } from '../../../helper/voterDetailMapper.js';
 import { aggregationLimiter, publicGetLimiter } from '../../../helper/rateLimiters.js';
+import { areResultsHidden } from '../../../helper/resultsVisibility.js';
+import { verifyToken } from '../../../helper/verifyToken.js';
 
 router.use(publicGetLimiter);
 
@@ -464,6 +466,8 @@ router.get('/types', cacheControl(300), async (req, res) => {
  *       - proposalId: Proposal ID
  *       - title: Proposal title
  *       - vote: Array of vote option labels (or IDs for scale votes, "Abstain" for abstain votes)
+ *       - resultsHidden: true when `vote` is withheld (empty) because voting is open on a Hydra ballot
+ *         without provisional results and the caller is not this voter
  *   - ballotsVoted: Number of ballots the voter has voted on
  *   - proposalsVoted: Total number of proposals the voter has voted on across all ballots
  *   - lastVoteDate: ISO 8601 timestamp of most recent vote (null if never voted)
@@ -533,6 +537,12 @@ router.get('/:userId', cacheControl(300), async (req, res) => {
       message: 'Voter not found',
     });
   }
+
+  // The voter's own view carries choices hidden from everyone else, so it
+  // must never enter a shared cache.
+  const isSelf = verifyToken(req).userId === userIdValidated;
+  res.vary('Cookie');
+  if (isSelf) res.set('Cache-Control', 'no-store');
 
   // // get voter data from API
   // let voterData = await getVoterData(userId, voterType);
@@ -632,6 +642,8 @@ router.get('/:userId', cacheControl(300), async (req, res) => {
       // Get the ballot with virtuals
       const ballotWithVirtuals = item.ballot.toObject({ virtuals: true });
 
+      const resultsHidden = !isSelf && areResultsHidden(ballotWithVirtuals);
+
       // Filter to only include proposals the voter has voted on
       const votedProposals = item.proposalDetails
         .map((p) => {
@@ -641,13 +653,14 @@ router.get('/:userId', cacheControl(300), async (req, res) => {
           // Project per-vote-type. Likert/Weighted store object entries
           // ({ option, value }) which the previous primitive-only mapper
           // collapsed to []. See projectVoteEntries for the full shape.
-          const voteEntries = projectVoteEntries(vote.submittedVote, p);
+          const voteEntries = resultsHidden ? [] : projectVoteEntries(vote.submittedVote, p);
 
           return {
             proposalId: p._id,
             title: p.title,
             voteType: p.voteType,
             vote: voteEntries,
+            ...(resultsHidden && { resultsHidden: true }),
           };
         })
         .filter(Boolean); // Remove null entries (proposals without votes)
